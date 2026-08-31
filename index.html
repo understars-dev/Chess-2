@@ -651,6 +651,15 @@ function render(){
         selected={r,c};
         targets=legal(G,r,c);
         ev.dataTransfer.setData("text/plain",JSON.stringify({r,c}));
+        render();
+      });
+
+      z.addEventListener("dragend",()=>{
+        if(pending===null){
+          selected=null;
+          targets=[];
+          render();
+        }
       });
 
       q.appendChild(z);
