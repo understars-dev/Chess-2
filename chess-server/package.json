@@ -1,0 +1,13 @@
+{
+  "name": "chess-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "9x9 multiplayer chess with Commander",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
