@@ -21,7 +21,11 @@
   max-height:96%;
   pointer-events:none;
   display:block;
+  filter:none;
 }
+.piece-icon{width:96%;height:96%;max-width:96%;max-height:96%;display:block;pointer-events:none}
+.piece-image{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;display:block;pointer-events:none}
+.piece-image.white-rook{filter:invert(1)}
 .piece{
 position:absolute;
 inset:2%;
@@ -38,23 +42,19 @@ font-family:"DejaVu Sans","Segoe UI Symbol",serif;
 font-size:clamp(24px,7vw,72px);
 line-height:1;
 font-weight:700;
-filter:drop-shadow(0 2px 1px #0008);
+text-rendering:geometricPrecision;
+filter:none;
 cursor:grab;
 }
 .wp{
 color:#fff;
--webkit-text-stroke:1.1px #222;
-text-shadow:
-0 1px 0 #111,
-1px 0 0 #111,
--1px 0 0 #111,
-0 -1px 0 #111,
-0 2px 2px #0009;
+-webkit-text-stroke:.8px #222;
+text-shadow:none;
 }
 .bp{
 color:#111;
--webkit-text-stroke:.35px #000;
-text-shadow:0 1px 1px #fff5;
+-webkit-text-stroke:.8px #f0f0f0;
+text-shadow:none;
 }
 .selected{box-shadow:inset 0 0 0 5px #f5f54d}
 .last{box-shadow:inset 0 0 0 999px #f5f54d2b}.check{box-shadow:inset 0 0 0 999px #d22a2a99}
@@ -149,8 +149,13 @@ body{padding:8px}
 */
 
 const U={
-  w:{k:"♔",q:"♕",r:"♖",b:"♗",n:"♘",p:"♙",c:"♜"},
+  w:{k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟",c:"♚"},
   b:{k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟",c:"♟"}
+};
+
+const pieceImages={
+  w:{k:"Images/white king.png",q:"Images/white queen.png",b:"Images/white bishop.png",n:"Images/white knight.png",p:"Images/white pawn.png",r:"Images/white rook.png",c:"Images/white ruler.png"},
+  b:{k:"Images/black king.png",q:"Images/black queen.png",b:"Images/black bishop.png",n:"Images/black knight.png",p:"Images/black pawn.png",r:"Images/black rook.png",c:"Images/black ruler.png"}
 };
 
 // Commander uses a dedicated glyph if available; CSS/text fallback keeps it visible.
@@ -622,6 +627,24 @@ function clickSquare(r,c){
   render();
 }
 
+function renderDragHints(){
+  const e=document.getElementById("board");
+  const rs=orientation==="w"?[0,1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1,0];
+  const cs=orientation==="w"?[0,1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1,0];
+  e.querySelectorAll(".sq").forEach((q,i)=>{
+    q.classList.remove("selected");
+    q.querySelectorAll(".drag-hint").forEach(x=>x.remove());
+    const r=rs[Math.floor(i/9)], c=cs[i%9];
+    if(selected?.r===r&&selected?.c===c)q.classList.add("selected");
+    const m=targets.find(x=>x.r===r&&x.c===c);
+    if(m){
+      const z=document.createElement("div");
+      z.className="drag-hint "+(G.board[r][c]?"capture":"dot");
+      q.appendChild(z);
+    }
+  });
+}
+
 
 function commanderSVG(color){
   const fill = color==="w" ? "#f8f8f8" : "#151515";
@@ -658,6 +681,22 @@ function commanderSVG(color){
       <path d="M21 82 L79 82 L84 91 L16 91 Z"/>
     </g>`;
   return svg;
+}
+
+function simplePieceSVG(color,type){
+  const fill=color==="w"?"#fff":"#111", stroke=color==="w"?"#111":"#fff";
+  const shapes={
+    p:`<circle cx="50" cy="25" r="10"/><path d="M40 39c0 8 7 13 7 22l-7 9h20l-7-9c0-9 7-14 7-22zM28 70h44v10H28z"/>`,
+    r:`<path d="M27 18h12v12h8V18h10v12h8V18h8v15H63l4 36h10v10H23V69h10l4-36H27z"/>`,
+    b:`<circle cx="50" cy="22" r="10"/><path d="M47 32L35 65h30L53 32zM30 70h40v10H30z"/><path d="M42 43l16 12" fill="none"/>`,
+    n:`<path d="M28 78h45v-9H61c4-15 5-29-3-40-6-8-16-10-27-7l8 12-12 12 10 8-9 12z"/>`,
+    q:`<circle cx="28" cy="20" r="6"/><circle cx="50" cy="14" r="6"/><circle cx="72" cy="20" r="6"/><path d="M28 27l8 38h28l8-38-14 18-8-23-8 23zM27 70h46v10H27z"/>`,
+    k:`<path d="M44 12h12v12h12v10H56v9l12 22h10v10H22V65h10l12-22v-9H32V24h12z"/>`
+  };
+  const s=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  s.setAttribute("class","piece-icon"); s.setAttribute("viewBox","0 0 100 100");
+  s.innerHTML=`<g fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round">${shapes[type]||shapes.p}</g>`;
+  return s;
 }
 
 function showPromo(col){
@@ -708,7 +747,13 @@ function render(){
         :piece.type;
       z.draggable=true;
 
-      if(piece.type==="c"){
+      if(pieceImages[piece.color]?.[piece.type]){
+        const img=document.createElement("img");
+        img.className="piece-image";
+        img.src=pieceImages[piece.color][piece.type];
+        img.alt=piece.type;
+        z.appendChild(img);
+      }else if(piece.type==="c"){
         z.appendChild(commanderSVG(piece.color));
       }else{
         z.textContent=U[piece.color][piece.type];
@@ -720,7 +765,7 @@ function render(){
         targets=legal(G,r,c);
         ev.dataTransfer.setData("text/plain",JSON.stringify({r,c}));
         // Immediately render legal-move hints while the piece is being dragged.
-        render();
+        renderDragHints();
       });
 
       z.addEventListener("dragend",()=>{

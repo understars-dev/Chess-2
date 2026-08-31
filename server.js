@@ -431,6 +431,19 @@ const server=http.createServer((req,res)=>{
     res.writeHead(200,{"Content-Type":"application/json"});
     return res.end(JSON.stringify({ok:true,rooms:rooms.size}));
   }
+  if(url.pathname.startsWith("/Images/")){
+    const fileName=path.basename(decodeURIComponent(url.pathname.slice("/Images/".length)));
+    if(!fileName.toLowerCase().endsWith(".png")){
+      res.writeHead(404);return res.end("Not found");
+    }
+    const imagePath=path.join(__dirname,"client","Images",fileName);
+    fs.readFile(imagePath,(err,data)=>{
+      if(err){res.writeHead(404);return res.end("Not found");}
+      res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"no-cache"});
+      res.end(data);
+    });
+    return;
+  }
   if(url.pathname==="/"||url.pathname==="/index.html"){
     fs.readFile(CLIENT,(err,data)=>{
       if(err){res.writeHead(500);return res.end("Failed to load client");}
