@@ -627,7 +627,11 @@ function clickSquare(r,c){
   if(multiplayer && playerColor!==G.turn){
     if(!premove){
       const p=G.board[r][c];
-      if(p?.color===playerColor){selected={r,c};targets=[];render()}
+      if(p?.color===playerColor){
+        if(selected?.r===r&&selected?.c===c)selected=null;
+        else selected={r,c};
+        targets=[];render();
+      }
       else if(selected){premove={from:{...selected},to:{r,c}};selected=null;render()}
     }else{
       premove=null;
@@ -655,8 +659,13 @@ function clickSquare(r,c){
 
   const p=G.board[r][c];
   if(p?.color===G.turn){
-    selected={r,c};
-    targets=legal(G,r,c);
+    if(selected?.r===r&&selected?.c===c){
+      selected=null;
+      targets=[];
+    }else{
+      selected={r,c};
+      targets=legal(G,r,c);
+    }
   }else{
     selected=null;
     targets=[];
