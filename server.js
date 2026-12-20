@@ -432,14 +432,16 @@ const server=http.createServer((req,res)=>{
     return res.end(JSON.stringify({ok:true,rooms:rooms.size}));
   }
   if(url.pathname.startsWith("/Images/")){
-    const fileName=path.basename(decodeURIComponent(url.pathname.slice("/Images/".length)));
-    if(!fileName.toLowerCase().endsWith(".png")){
+    const relativePath=decodeURIComponent(url.pathname.slice(1));
+    const imagePath=path.resolve(__dirname,"client",relativePath);
+    const imagesRoot=path.resolve(__dirname,"client","Images")+path.sep;
+    if(!imagePath.startsWith(imagesRoot)||!/[.](png|svg)$/i.test(imagePath)){
       res.writeHead(404);return res.end("Not found");
     }
-    const imagePath=path.join(__dirname,"client","Images",fileName);
     fs.readFile(imagePath,(err,data)=>{
       if(err){res.writeHead(404);return res.end("Not found");}
-      res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"no-cache"});
+      const type=imagePath.toLowerCase().endsWith(".svg")?"image/svg+xml":"image/png";
+      res.writeHead(200,{"Content-Type":type,"Cache-Control":"no-cache"});
       res.end(data);
     });
     return;
