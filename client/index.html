@@ -57,6 +57,8 @@ color:#111;
 text-shadow:none;
 }
 .selected{box-shadow:inset 0 0 0 5px #f5f54d}
+.premove-target{box-shadow:inset 0 0 0 5px #55b8ff}
+.premove-piece{outline:3px dashed #168ddd;outline-offset:-5px}
 .last{box-shadow:inset 0 0 0 999px #f5f54d2b}.check{box-shadow:inset 0 0 0 999px #d22a2a99}
 .selected.last{box-shadow:inset 0 0 0 5px #f5f54d,inset 0 0 0 999px #f5f54d22}
 .dot{position:absolute;width:20%;aspect-ratio:1;border-radius:50%;background:#2228;pointer-events:none}
@@ -171,6 +173,7 @@ let socket = null;
 let multiplayer = false;
 let roomId = null;
 let playerColor = null;
+let premove=null;
 let serverReady = false;
 let suppressNetworkMove = false;
 
@@ -621,7 +624,19 @@ function move(from,m,promo=null){
 
 function clickSquare(r,c){
   if(status().over)return;
-  if(multiplayer && playerColor!==G.turn)return;
+  if(multiplayer && playerColor!==G.turn){
+    if(!premove){
+      const p=G.board[r][c];
+      if(p?.color===playerColor){selected={r,c};targets=[];render()}
+      else if(selected){premove={from:{...selected},to:{r,c}};selected=null;render()}
+    }else{
+      premove=null;
+      const p=G.board[r][c];
+      selected=p?.color===playerColor?{r,c}:null;
+      render();
+    }
+    return;
+  }
 
   if(selected){
     const m=targets.find(x=>x.r===r&&x.c===c);
@@ -752,6 +767,7 @@ function render(){
   for(const r of rs)for(const c of cs){
     const q=document.createElement("div");
     q.className="sq "+((r+c)%2?"dark":"light");
+    if(premove&&premove.to.r===r&&premove.to.c===c)q.classList.add("premove-target");
 
     if(selected?.r===r&&selected?.c===c)q.classList.add("selected");
     if(inCh&&k.r===r&&k.c===c)q.classList.add("check");
@@ -768,6 +784,7 @@ function render(){
     if(piece){
       const z=document.createElement("div");
       z.className="piece "+(piece.color==="w"?"wp":"bp");
+      if(premove&&((premove.from.r===r&&premove.from.c===c)||(premove.to.r===r&&premove.to.c===c)))z.classList.add("premove-piece");
       z.title=piece.type==="c"
         ?"Командир: 2 клетки в любом направлении с перепрыгиванием или обмен с соседней фигурой"
         :piece.type;
@@ -911,6 +928,12 @@ function applyServerState(msg){
   G.fullmove=s.fullmove;
   G.history=s.history||[];
   G.positions=s.positions||[key(G)];
+  if(premove&&G.turn===playerColor){
+    const queued=premove;premove=null;
+    const p=G.board[queued.from.r]?.[queued.from.c];
+    const m=p?.color===playerColor?legal(G,queued.from.r,queued.from.c).find(x=>x.r===queued.to.r&&x.c===queued.to.c):null;
+    if(m){render();move(queued.from,m);return}
+  }
   selected=null;targets=[];pending=null;
   render();
 }
