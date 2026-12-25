@@ -68,6 +68,7 @@ text-shadow:none;
 .panel{background:var(--panel);border:1px solid #333;border-radius:12px;padding:18px}
 h1{margin:0 0 4px;font-size:25px}.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
 .status{background:#252525;padding:12px;border-radius:8px;margin-bottom:14px;font-weight:700}
+.clockbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}.clockbar label{background:#151515;padding:10px;border-radius:8px;color:#bbb}.clockbar output{float:right;color:#fff;font-variant-numeric:tabular-nums;font-weight:700}.clockbar .active-clock{outline:2px solid #d5b66a;color:#fff}.time-control{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;color:#aaa;font-size:12px}.time-control select{background:#222;color:#fff;border:1px solid #444;border-radius:5px;padding:5px}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
 button{background:#2b2b2b;color:#fff;border:1px solid #444;border-radius:7px;padding:10px;cursor:pointer;font:inherit}
 button:hover{background:#383838}button.active{background:#555;border-color:#777}
@@ -109,6 +110,8 @@ body{padding:8px}
 <aside class="panel">
 <h1>Web Chess</h1><div class="sub">Шахматы 9×9 · Командир</div>
 <div id="status" class="status"></div>
+<div class="clockbar"><label>Белые <output id="clockW">10:00</output></label><label>Чёрные <output id="clockB">10:00</output></label></div>
+<label class="time-control">Контроль времени<select id="timeControl"><option value="600,0">10 + 0</option><option value="300,3">5 + 3</option><option value="600,5">10 + 5</option><option value="0,0">Без часов</option></select></label>
 <div class="room-control">
   <div class="room-label">Онлайн-игра</div>
   <div class="room-row">
@@ -125,6 +128,7 @@ body{padding:8px}
 <button id="new">New Game</button><button id="flip">Повернуть доску</button>
 <button id="white" class="active">Играть белыми</button><button id="black">Играть чёрными</button>
 <label>Режим<select id="variant"><option value="custom">Девятка</option><option value="standard">Классические шахматы</option><option value="960">Fischer Random 960</option></select></label>
+<div id="chess960Tools" class="chess960-tools" hidden><label for="chess960Number">Номер позиции Chess960 (0–959)</label><input id="chess960Number" type="number" min="0" max="959" step="1" value="518"><button id="apply960" type="button">Применить позицию</button><button id="repeat960" type="button">Повторить расстановку</button></div>
 </div>
 <div class="sound-control">
 <label for="volume">Громкость звука <span id="volumeValue">70%</span></label>
@@ -180,6 +184,11 @@ let suppressNetworkMove = false;
 let audioCtx = null;
 let soundVolume = 0.70;
 let soundEnabled = true;
+let clockInitial=600,clockIncrement=0,clockW=600000,clockB=600000,clockTick=null,lastClockAt=0;
+function clockText(ms){const sec=Math.ceil(Math.max(0,ms)/1000);return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`}
+function clockPaint(){const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;w.textContent=clockText(clockW);b.textContent=clockText(clockB);const done=status().over;w.parentElement.classList.toggle("active-clock",G?.turn==="w"&&clockInitial>0&&!done);b.parentElement.classList.toggle("active-clock",G?.turn==="b"&&clockInitial>0&&!done)}
+function clockStart(){clearInterval(clockTick);lastClockAt=Date.now();clockTick=setInterval(()=>{if(!G||!clockInitial||status().over)return;const now=Date.now(),elapsed=now-lastClockAt;lastClockAt=now;if(G.turn==="w")clockW=Math.max(0,clockW-elapsed);else clockB=Math.max(0,clockB-elapsed);if(clockW===0||clockB===0){clearInterval(clockTick);document.getElementById("status").textContent=clockW===0?"Время белых истекло — победа чёрных":"Время чёрных истекло — победа белых"}clockPaint()},200)}
+function resetClocks(){clockW=clockB=clockInitial*1000;clockStart();clockPaint()}
 
 function getAudioContext(){
   if(!audioCtx){
@@ -238,18 +247,18 @@ const VARIANTS={
   960:{size:8,label:"Fischer Random 960"}
 };
 let variant="custom";
+let chess960Index=518;
 const boardSize=()=>VARIANTS[variant].size;
 const lastRank=()=>boardSize()-1;
 
-function chess960Back(){
-  const a=Array(8).fill(null), even=[0,2,4,6], odd=[1,3,5,7];
-  a[even[Math.floor(Math.random()*even.length)]]="b";
-  a[odd[Math.floor(Math.random()*odd.length)]]="b";
-  const empty=()=>a.map((x,i)=>x?null:i).filter(x=>x!==null);
-  let e=empty(), qi=e[Math.floor(Math.random()*e.length)]; a[qi]="q";
-  e=empty(); let n1=e.splice(Math.floor(Math.random()*e.length),1)[0]; a[n1]="n";
-  e=empty(); let n2=e[Math.floor(Math.random()*e.length)]; a[n2]="n";
-  e=empty().sort((x,y)=>x-y); a[e[0]]="r"; a[e[1]]="k"; a[e[2]]="r";
+function chess960Back(index=chess960Index){
+  let n=Math.max(0,Math.min(959,Math.trunc(Number(index)||0))),a=Array(8).fill(null);
+  a[(n%4)*2+1]="b";n=Math.floor(n/4);
+  a[(n%4)*2]="b";n=Math.floor(n/4);
+  let slots=a.map((v,i)=>v?null:i).filter(v=>v!==null);a[slots[n%6]]="q";n=Math.floor(n/6);
+  const pairs=[[0,1],[0,2],[0,3],[0,4],[1,2],[1,3],[1,4],[2,3],[2,4],[3,4]],pair=pairs[n%10];
+  slots=a.map((v,i)=>v?null:i).filter(v=>v!==null);a[slots[pair[0]]]='n';a[slots[pair[1]]]='n';
+  slots=a.map((v,i)=>v?null:i).filter(v=>v!==null);a[slots[0]]="r";a[slots[1]]="k";a[slots[2]]="r";
   return a;
 }
 
@@ -592,6 +601,7 @@ function san(before,from,m,promo,next){
 }
 
 function commitLocalMove(from,m,promo=null){
+  if(clockInitial){const mover=G.turn;if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000;lastClockAt=Date.now()}
   const before=clone(G);
   const next=apply(G,from,m,promo);
   const notation=san(before,from,m,promo,next);
@@ -606,6 +616,7 @@ function commitLocalMove(from,m,promo=null){
   selected=null;targets=[];pending=null;
   document.getElementById("promo").classList.remove("open");
   render();
+  clockPaint();
 }
 
 function move(from,m,promo=null){
@@ -870,6 +881,7 @@ function render(){
 
   document.getElementById("status").textContent=status().text;
   renderMoves();
+  clockPaint();
 }
 
 function renderMoves(){
@@ -1056,20 +1068,25 @@ function reset(){
     positions:[]
   };
   G.positions.push(key(G));
+  resetClocks();
   selected=null;
   targets=[];
   render();
 }
 
 document.getElementById("new").onclick=networkNewGame;
+document.getElementById("timeControl").onchange=ev=>{const [base,inc]=ev.target.value.split(",").map(Number);clockInitial=base;clockIncrement=inc;resetClocks();if(multiplayer&&socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"clock",base,increment:inc}))};
 document.getElementById("variant").onchange=ev=>{
   if(multiplayer){
     ev.target.value=variant;
     return;
   }
   variant=ev.target.value;
+  document.getElementById("chess960Tools").hidden=variant!=="960";
   reset();
 };
+document.getElementById("apply960").onclick=()=>{const v=Number(document.getElementById("chess960Number").value);if(!Number.isInteger(v)||v<0||v>959)return;chess960Index=v;variant="960";document.getElementById("variant").value="960";document.getElementById("chess960Tools").hidden=false;reset()};
+document.getElementById("repeat960").onclick=()=>{if(multiplayer)return;variant="960";document.getElementById("variant").value="960";document.getElementById("chess960Tools").hidden=false;reset()};
 document.getElementById("flip").onclick=()=>{
   orientation=orientation==="w"?"b":"w";
   render();
