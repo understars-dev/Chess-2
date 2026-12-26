@@ -109,7 +109,7 @@ body{padding:8px}
 <div class="app">
 <main><div id="board" class="board"></div></main>
 <aside class="panel">
-<h1>Web Chess</h1><div class="sub">Шахматы 9×9 · Командир</div>
+<h1>Web Chess</h1><div class="sub">Шахматы 9×9 · Командир</div><button id="languageToggle" type="button">EN</button>
 <div id="status" class="status"></div>
 <div class="clockbar"><label>Белые <output id="clockW">10:00</output></label><label>Чёрные <output id="clockB">10:00</output></label></div>
 <section class="clock-settings" aria-label="Настройка контроля времени">
@@ -188,6 +188,21 @@ let suppressNetworkMove = false;
 let audioCtx = null;
 let soundVolume = 0.70;
 let soundEnabled = true;
+let uiLanguage=localStorage.getItem("chess2-language")||"ru";
+function setLanguage(lang){
+  uiLanguage=lang;localStorage.setItem("chess2-language",lang);document.documentElement.lang=lang;
+  const en=lang==="en";
+  document.querySelector(".sub").textContent=en?"9×9 Chess · Commander":"Шахматы 9×9 · Командир";
+  document.querySelector(".room-label").textContent=en?"Online game":"Онлайн-игра";
+  createRoom.textContent=en?"Create room":"Создать комнату";joinRoom.textContent=en?"Join":"Подключиться";roomCode.placeholder=en?"Room code":"Код комнаты";
+  flip.textContent=en?"Flip board":"Повернуть доску";white.textContent=en?"Play White":"Играть белыми";black.textContent=en?"Play Black":"Играть чёрными";
+  variant.parentElement.firstChild.textContent=en?"Mode":"Режим";variant.options[0].textContent=en?"Nine":"Девятка";variant.options[1].textContent=en?"Classic chess":"Классические шахматы";
+  document.querySelector('label[for="chess960Number"]').textContent=en?"Chess960 position (0–959)":"Номер позиции Chess960 (0–959)";apply960.textContent=en?"Apply position":"Применить позицию";repeat960.textContent=en?"Repeat setup":"Повторить расстановку";
+  document.querySelector(".clock-inputs label").childNodes[0].textContent=en?"Minutes per game":"Минут на партию";document.querySelectorAll(".clock-inputs label")[1].childNodes[0].textContent=en?"Seconds added per move":"Добавление секунд на ход";
+  document.querySelector('[data-clock="0,0"]').textContent=en?"No clock":"Без часов";document.querySelector('label[for="volume"]').childNodes[0].textContent=(en?"Sound volume":"Громкость звука")+" ";
+  document.querySelector(".title").textContent=en?"Move history":"История ходов";document.querySelector(".help").textContent=en?"Click a piece, then its destination. Drag and drop is also supported.":"Кликните по фигуре и затем по клетке назначения. Также поддерживается Drag & Drop.";
+  document.querySelector(".pbox>div").textContent=en?"Choose a piece":"Выберите фигуру";languageToggle.textContent=en?"RU":"EN";
+}
 let clockInitial=600,clockIncrement=0,clockW=600000,clockB=600000,clockTick=null,lastClockAt=0,clockFirstMoves={w:false,b:false},clockRunning=false;
 function clockText(ms){const sec=Math.ceil(Math.max(0,ms)/1000);return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`}
 function clockPaint(){const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;w.textContent=clockText(clockW);b.textContent=clockText(clockB);const done=status().over;w.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="w"&&clockInitial>0&&!done);b.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="b"&&clockInitial>0&&!done)}
@@ -1080,6 +1095,7 @@ function reset(){
 }
 
 document.getElementById("new").onclick=networkNewGame;
+languageToggle.onclick=()=>setLanguage(uiLanguage==="ru"?"en":"ru");
 document.getElementById("clockMinutes").onchange=()=>setClockControl(document.getElementById("clockMinutes").value,document.getElementById("clockIncrement").value);
 document.getElementById("clockIncrement").onchange=()=>setClockControl(document.getElementById("clockMinutes").value,document.getElementById("clockIncrement").value);
 document.querySelectorAll("[data-clock]").forEach(b=>b.onclick=()=>setClockControl(...b.dataset.clock.split(",")));
@@ -1118,6 +1134,7 @@ document.getElementById("black").onclick=()=>{
 document.getElementById("createRoom").onclick=createRoom;
 document.getElementById("joinRoom").onclick=joinRoom;
 const initialRoom=new URLSearchParams(location.search).get("room");
+setLanguage(uiLanguage);
 if(initialRoom){
   document.getElementById("roomCode").value=initialRoom.toUpperCase();
   joinRoom();
