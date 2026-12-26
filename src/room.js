@@ -38,7 +38,7 @@ export class ChessRoom {
     if (msg.type === "create") {
       let id; do { id = crypto.randomUUID().slice(0,8).toUpperCase(); } while (rooms.has(id));
       const base=Math.max(0,Math.min(86400,Number(msg.clock?.base)||600)), increment=Math.max(0,Math.min(3600,Number(msg.clock?.increment)||0));
-      const room = { id, state: newGame(), clock:{base,increment,w:base*1000,b:base*1000,stamp:Date.now()}, white: null, black: null };
+      const room = { id, state: newGame(), clock:{base,increment,w:base*1000,b:base*1000,stamp:Date.now(),first:{w:false,b:false},running:false}, white: null, black: null };
       rooms.set(id,room); await this.attach(ws, room, "w"); return;
     }
     if (msg.type === "join") {
@@ -57,9 +57,11 @@ export class ChessRoom {
       if(status(room.state).over)return this.send(ws,{type:"error",message:"Партия уже завершена."});
       const result=makeMove(room.state,msg.from,msg.to,msg.promotion||null);
       if(!result)return this.send(ws,{type:"error",message:"Недопустимый ход."});
-      const now=Date.now(),remaining=Math.max(0,room.clock[color]-(now-room.clock.stamp));
+      const now=Date.now(),remaining=room.clock.running?Math.max(0,room.clock[color]-(now-room.clock.stamp)):room.clock[color];
       if(remaining<=0){room.clock[color]=0;room.clock.stamp=now;await this.persist();this.broadcast(room,{type:"state",state:room.state,clock:room.clock,gameOver:true,flagged:color});return;}
-      room.clock[color]=remaining+room.clock.increment*1000;room.clock.stamp=now;
+      room.clock.first ||= {w:false,b:false};room.clock.first[color]=true;
+      room.clock.running=room.clock.first.w&&room.clock.first.b;
+      room.clock[color]=remaining+(room.clock.running?room.clock.increment*1000:0);room.clock.stamp=now;
       room.state=result.state;await this.persist();
       this.broadcast(room,{type:"state",state:room.state,clock:room.clock,lastMove:{by:color,capture:result.capture,special:result.special},gameOver:status(room.state).over});return;
     }
@@ -70,7 +72,7 @@ export class ChessRoom {
     const player = {ws}; room[color === "w" ? "white" : "black"] = player;
     this.sockets.set(ws, room.id);
     try { await this.persist(); } catch (error) { this.send(ws,{type:"error",message:"Не удалось сохранить комнату."}); return; }
-    room.clock ||= {base:600,increment:0,w:600000,b:600000,stamp:Date.now()};
+    room.clock ||= {base:600,increment:0,w:600000,b:600000,stamp:Date.now(),first:{w:false,b:false},running:false};
     room.clock.stamp=Date.now();
     this.send(ws,{type:"room",room:room.id,color,opponentConnected:!!(color === "w" ? room.black : room.white),state:room.state,clock:room.clock});
     this.broadcast(room,{type:"opponent",connected:!!(room.white&&room.black)});

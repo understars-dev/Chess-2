@@ -69,6 +69,7 @@ text-shadow:none;
 h1{margin:0 0 4px;font-size:25px}.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
 .status{background:#252525;padding:12px;border-radius:8px;margin-bottom:14px;font-weight:700}
 .clockbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}.clockbar label{background:#151515;padding:10px;border-radius:8px;color:#bbb}.clockbar output{float:right;color:#fff;font-variant-numeric:tabular-nums;font-weight:700}.clockbar .active-clock{outline:2px solid #d5b66a;color:#fff}.time-control{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;color:#aaa;font-size:12px}.time-control select{background:#222;color:#fff;border:1px solid #444;border-radius:5px;padding:5px}
+.clock-settings{margin:0 0 14px;padding:10px;background:#151515;border:1px solid #292929;border-radius:8px}.clock-inputs{display:flex;align-items:center;justify-content:center;gap:8px;color:#aaa}.clock-inputs label{flex:1;text-align:center;font-size:11px}.clock-inputs input{display:block;width:100%;margin-top:5px;padding:7px;background:#263f0f;color:white;border:1px solid #456b20;border-radius:6px;text-align:center;font:700 18px system-ui}.clock-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:8px}.clock-presets button{padding:6px 2px;font-size:12px;color:#aaa}.clock-presets button.active{background:#5b921b;border-color:#5b921b;color:white}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
 button{background:#2b2b2b;color:#fff;border:1px solid #444;border-radius:7px;padding:10px;cursor:pointer;font:inherit}
 button:hover{background:#383838}button.active{background:#555;border-color:#777}
@@ -111,7 +112,10 @@ body{padding:8px}
 <h1>Web Chess</h1><div class="sub">Шахматы 9×9 · Командир</div>
 <div id="status" class="status"></div>
 <div class="clockbar"><label>Белые <output id="clockW">10:00</output></label><label>Чёрные <output id="clockB">10:00</output></label></div>
-<label class="time-control">Контроль времени<select id="timeControl"><option value="600,0">10 + 0</option><option value="300,3">5 + 3</option><option value="600,5">10 + 5</option><option value="0,0">Без часов</option></select></label>
+<section class="clock-settings" aria-label="Настройка контроля времени">
+<div class="clock-inputs"><label>Минут на партию<input id="clockMinutes" type="number" min="0" max="180" value="10"></label><span>+</span><label>Добавление секунд на ход<input id="clockIncrement" type="number" min="0" max="60" value="0"></label></div>
+<div class="clock-presets" aria-label="Быстрые настройки времени"><button type="button" data-clock="1,0">1+0</button><button type="button" data-clock="2,1">2+1</button><button type="button" data-clock="3,0">3+0</button><button type="button" data-clock="3,2">3+2</button><button type="button" data-clock="5,0">5+0</button><button type="button" data-clock="5,3">5+3</button><button type="button" data-clock="10,0" class="active">10+0</button><button type="button" data-clock="10,5">10+5</button><button type="button" data-clock="15,10">15+10</button><button type="button" data-clock="30,0">30+0</button><button type="button" data-clock="0,0">Без часов</button></div>
+</section>
 <div class="room-control">
   <div class="room-label">Онлайн-игра</div>
   <div class="room-row">
@@ -184,11 +188,12 @@ let suppressNetworkMove = false;
 let audioCtx = null;
 let soundVolume = 0.70;
 let soundEnabled = true;
-let clockInitial=600,clockIncrement=0,clockW=600000,clockB=600000,clockTick=null,lastClockAt=0;
+let clockInitial=600,clockIncrement=0,clockW=600000,clockB=600000,clockTick=null,lastClockAt=0,clockFirstMoves={w:false,b:false},clockRunning=false;
 function clockText(ms){const sec=Math.ceil(Math.max(0,ms)/1000);return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`}
-function clockPaint(){const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;w.textContent=clockText(clockW);b.textContent=clockText(clockB);const done=status().over;w.parentElement.classList.toggle("active-clock",G?.turn==="w"&&clockInitial>0&&!done);b.parentElement.classList.toggle("active-clock",G?.turn==="b"&&clockInitial>0&&!done)}
-function clockStart(){clearInterval(clockTick);lastClockAt=Date.now();clockTick=setInterval(()=>{if(!G||!clockInitial||status().over)return;const now=Date.now(),elapsed=now-lastClockAt;lastClockAt=now;if(G.turn==="w")clockW=Math.max(0,clockW-elapsed);else clockB=Math.max(0,clockB-elapsed);if(clockW===0||clockB===0){clearInterval(clockTick);document.getElementById("status").textContent=clockW===0?"Время белых истекло — победа чёрных":"Время чёрных истекло — победа белых"}clockPaint()},200)}
-function resetClocks(){clockW=clockB=clockInitial*1000;clockStart();clockPaint()}
+function clockPaint(){const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;w.textContent=clockText(clockW);b.textContent=clockText(clockB);const done=status().over;w.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="w"&&clockInitial>0&&!done);b.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="b"&&clockInitial>0&&!done)}
+function clockStart(){clearInterval(clockTick);lastClockAt=Date.now();clockTick=setInterval(()=>{if(!G||!clockInitial||!clockRunning||status().over)return;const now=Date.now(),elapsed=now-lastClockAt;lastClockAt=now;if(G.turn==="w")clockW=Math.max(0,clockW-elapsed);else clockB=Math.max(0,clockB-elapsed);if(clockW===0||clockB===0){clearInterval(clockTick);document.getElementById("status").textContent=clockW===0?"Время белых истекло — победа чёрных":"Время чёрных истекло — победа белых"}clockPaint()},200)}
+function resetClocks(){clockW=clockB=clockInitial*1000;clockFirstMoves={w:false,b:false};clockRunning=false;clockStart();clockPaint()}
+function setClockControl(minutes,increment){clockInitial=Math.max(0,Math.min(180,Number(minutes)||0))*60;clockIncrement=Math.max(0,Math.min(60,Number(increment)||0));document.getElementById("clockMinutes").value=clockInitial/60;document.getElementById("clockIncrement").value=clockIncrement;document.querySelectorAll("[data-clock]").forEach(b=>b.classList.toggle("active",b.dataset.clock===`${clockInitial/60},${clockIncrement}`));resetClocks()}
 
 function getAudioContext(){
   if(!audioCtx){
@@ -601,7 +606,7 @@ function san(before,from,m,promo,next){
 }
 
 function commitLocalMove(from,m,promo=null){
-  if(clockInitial){const mover=G.turn;if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000;lastClockAt=Date.now()}
+  if(clockInitial){const mover=G.turn;clockFirstMoves[mover]=true;if(clockFirstMoves.w&&clockFirstMoves.b)clockRunning=true;if(clockRunning){if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000}lastClockAt=Date.now()}
   const before=clone(G);
   const next=apply(G,from,m,promo);
   const notation=san(before,from,m,promo,next);
@@ -970,7 +975,7 @@ function connectSocket(room){
 
   socket.onopen=()=>{
     serverReady=true;
-    socket.send(JSON.stringify(room ? {type:"join",room} : {type:"create"}));
+    socket.send(JSON.stringify(room ? {type:"join",room} : {type:"create",clock:{base:clockInitial,increment:clockIncrement}}));
     setConnectionStatus("Подключение...");
   };
 
@@ -1075,13 +1080,19 @@ function reset(){
 }
 
 document.getElementById("new").onclick=networkNewGame;
-document.getElementById("timeControl").onchange=ev=>{const [base,inc]=ev.target.value.split(",").map(Number);clockInitial=base;clockIncrement=inc;resetClocks();if(multiplayer&&socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"clock",base,increment:inc}))};
+document.getElementById("clockMinutes").onchange=()=>setClockControl(document.getElementById("clockMinutes").value,document.getElementById("clockIncrement").value);
+document.getElementById("clockIncrement").onchange=()=>setClockControl(document.getElementById("clockMinutes").value,document.getElementById("clockIncrement").value);
+document.querySelectorAll("[data-clock]").forEach(b=>b.onclick=()=>setClockControl(...b.dataset.clock.split(",")));
 document.getElementById("variant").onchange=ev=>{
   if(multiplayer){
     ev.target.value=variant;
     return;
   }
   variant=ev.target.value;
+  if(variant==="960"){
+    chess960Index=Math.floor(Math.random()*960);
+    document.getElementById("chess960Number").value=chess960Index;
+  }
   document.getElementById("chess960Tools").hidden=variant!=="960";
   reset();
 };
