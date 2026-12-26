@@ -142,6 +142,7 @@ body{padding:8px}
 </div>
 </div>
 <div class="title">История ходов</div><div id="moves" class="moves"></div>
+<details class="rules"><summary>Правила игры</summary><div id="rulesText"></div></details>
 <div class="help">Кликните по фигуре и затем по клетке назначения. Также поддерживается Drag & Drop.<br><br>
 Командир: ход на 2 клетки в любом направлении с перепрыгиванием средней клетки или обмен местами с соседней фигурой.<br><br>Также реализованы шах, мат, пат, рокировка, en passant, превращение пешки, недостаток материала, троекратное повторение и правило 50 ходов.</div>
 </aside></div>
@@ -189,6 +190,7 @@ let audioCtx = null;
 let soundVolume = 0.70;
 let soundEnabled = true;
 let uiLanguage=localStorage.getItem("chess2-language")||"ru";
+const rulesCopy={ru:"<p><b>Цель.</b> Поставить мат королю соперника. Игроки ходят по очереди; нельзя оставлять своего короля под шахом.</p><p><b>Движение.</b> Король — на одну клетку; ферзь — по прямой и диагонали; ладья — по прямой; слон — по диагонали; конь — буквой Г; пешка идёт вперёд и бьёт по диагонали.</p><p><b>Специальные ходы.</b> Рокировка перемещает короля и ладью, если между ними нет фигур, король не под шахом и не проходит через атакованные клетки. En passant возможен сразу после двойного хода соседней пешки. Достигшая последнего ряда пешка превращается в ферзя, ладью, слона или коня.</p><p><b>Девятка.</b> Доска 9×9, в начальной позиции есть Командир. Он прыгает ровно на две клетки в любом направлении или меняется местами с соседней фигурой, кроме короля.</p><p><b>Fischer Random 960.</b> Фигуры на заднем ряду расставляются случайно по номеру 0–959; слоны стоят на клетках разного цвета, король — между ладьями. Позицию можно повторить по её номеру.</p><p><b>Premove и часы.</b> В онлайн-игре можно заранее указать следующий ход; он выполняется, только если остаётся легальным. Часы стартуют после того, как оба игрока сделали по одному ходу. Контроль времени настраивается перед игрой.</p>",en:"<p><b>Goal.</b> Checkmate the opposing king. Players alternate turns and may not leave their own king in check.</p><p><b>Movement.</b> King: one square; queen: ranks, files, and diagonals; rook: ranks and files; bishop: diagonals; knight: an L shape; pawn: forward, capturing diagonally.</p><p><b>Special moves.</b> Castling moves the king and rook when squares between them are clear, the king is not in check, and it does not cross an attacked square. En passant is available immediately after an adjacent pawn advances two squares. A pawn reaching the last rank promotes to a queen, rook, bishop, or knight.</p><p><b>Nine.</b> The 9×9 board includes the Commander. It jumps exactly two squares in any direction or swaps with an adjacent piece, except the king.</p><p><b>Fischer Random 960.</b> The back rank is randomized by position number 0–959; bishops occupy opposite-colored squares and the king starts between the rooks. Use the same number to replay a setup.</p><p><b>Premove and clocks.</b> Online, queue a move during the opponent’s turn; it executes only if still legal. Clocks start after both players have made one move. Time controls can be configured before play.</p>"};
 function setLanguage(lang){
   uiLanguage=lang;localStorage.setItem("chess2-language",lang);document.documentElement.lang=lang;
   const en=lang==="en";
@@ -202,6 +204,7 @@ function setLanguage(lang){
   document.querySelector('[data-clock="0,0"]').textContent=en?"No clock":"Без часов";document.querySelector('label[for="volume"]').childNodes[0].textContent=(en?"Sound volume":"Громкость звука")+" ";
   document.querySelector(".title").textContent=en?"Move history":"История ходов";document.querySelector(".help").textContent=en?"Click a piece, then its destination. Drag and drop is also supported.":"Кликните по фигуре и затем по клетке назначения. Также поддерживается Drag & Drop.";
   document.querySelector(".pbox>div").textContent=en?"Choose a piece":"Выберите фигуру";languageToggle.textContent=en?"RU":"EN";
+  document.querySelector(".rules summary").textContent=en?"Rules":"Правила игры";rulesText.innerHTML=rulesCopy[lang];
 }
 let clockInitial=600,clockIncrement=0,clockW=600000,clockB=600000,clockTick=null,lastClockAt=0,clockFirstMoves={w:false,b:false},clockRunning=false;
 function clockText(ms){const sec=Math.ceil(Math.max(0,ms)/1000);return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`}
