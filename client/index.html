@@ -196,9 +196,9 @@ function setLanguage(lang){
   const en=lang==="en";
   document.querySelector(".sub").textContent=en?"9×9 Chess · Commander":"Шахматы 9×9 · Командир";
   document.querySelector(".room-label").textContent=en?"Online game":"Онлайн-игра";
-  createRoom.textContent=en?"Create room":"Создать комнату";joinRoom.textContent=en?"Join":"Подключиться";roomCode.placeholder=en?"Room code":"Код комнаты";
+  document.getElementById("createRoom").textContent=en?"Create room":"Создать комнату";document.getElementById("joinRoom").textContent=en?"Join":"Подключиться";roomCode.placeholder=en?"Room code":"Код комнаты";
   flip.textContent=en?"Flip board":"Повернуть доску";white.textContent=en?"Play White":"Играть белыми";black.textContent=en?"Play Black":"Играть чёрными";
-  variant.parentElement.firstChild.textContent=en?"Mode":"Режим";variant.options[0].textContent=en?"Nine":"Девятка";variant.options[1].textContent=en?"Classic chess":"Классические шахматы";
+  const variantSelect=document.getElementById("variant");variantSelect.parentElement.firstChild.textContent=en?"Mode":"Режим";variantSelect.options[0].textContent=en?"Nine":"Девятка";variantSelect.options[1].textContent=en?"Classic chess":"Классические шахматы";
   document.querySelector('label[for="chess960Number"]').textContent=en?"Chess960 position (0–959)":"Номер позиции Chess960 (0–959)";apply960.textContent=en?"Apply position":"Применить позицию";repeat960.textContent=en?"Repeat setup":"Повторить расстановку";
   document.querySelector(".clock-inputs label").childNodes[0].textContent=en?"Minutes per game":"Минут на партию";document.querySelectorAll(".clock-inputs label")[1].childNodes[0].textContent=en?"Seconds added per move":"Добавление секунд на ход";
   document.querySelector('[data-clock="0,0"]').textContent=en?"No clock":"Без часов";document.querySelector('label[for="volume"]').childNodes[0].textContent=(en?"Sound volume":"Громкость звука")+" ";
@@ -207,11 +207,51 @@ function setLanguage(lang){
   document.querySelector(".rules summary").textContent=en?"Rules":"Правила игры";rulesText.innerHTML=rulesCopy[lang];
 }
 let clockInitial=600,clockIncrement=0,clockW=600000,clockB=600000,clockTick=null,lastClockAt=0,clockFirstMoves={w:false,b:false},clockRunning=false;
+let clockFlagged=null,lastClockSync=0;
 function clockText(ms){const sec=Math.ceil(Math.max(0,ms)/1000);return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`}
-function clockPaint(){const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;w.textContent=clockText(clockW);b.textContent=clockText(clockB);const done=status().over;w.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="w"&&clockInitial>0&&!done);b.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="b"&&clockInitial>0&&!done)}
-function clockStart(){clearInterval(clockTick);lastClockAt=Date.now();clockTick=setInterval(()=>{if(!G||!clockInitial||!clockRunning||status().over)return;const now=Date.now(),elapsed=now-lastClockAt;lastClockAt=now;if(G.turn==="w")clockW=Math.max(0,clockW-elapsed);else clockB=Math.max(0,clockB-elapsed);if(clockW===0||clockB===0){clearInterval(clockTick);document.getElementById("status").textContent=clockW===0?"Время белых истекло — победа чёрных":"Время чёрных истекло — победа белых"}clockPaint()},200)}
-function resetClocks(){clockW=clockB=clockInitial*1000;clockFirstMoves={w:false,b:false};clockRunning=false;clockStart();clockPaint()}
-function setClockControl(minutes,increment){clockInitial=Math.max(0,Math.min(180,Number(minutes)||0))*60;clockIncrement=Math.max(0,Math.min(60,Number(increment)||0));document.getElementById("clockMinutes").value=clockInitial/60;document.getElementById("clockIncrement").value=clockIncrement;document.querySelectorAll("[data-clock]").forEach(b=>b.classList.toggle("active",b.dataset.clock===`${clockInitial/60},${clockIncrement}`));resetClocks()}
+function flagText(color){return uiLanguage==="en"?(color==="w"?"White ran out of time — Black wins":"Black ran out of time — White wins"):(color==="w"?"Время белых истекло — победа чёрных":"Время чёрных истекло — победа белых")}
+function clockPaint(){
+  const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;
+  w.textContent=clockInitial?clockText(clockW):"—";b.textContent=clockInitial?clockText(clockB):"—";
+  w.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="w"&&!clockFlagged);
+  b.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="b"&&!clockFlagged);
+}
+function clockStep(now=performance.now()){
+  const elapsed=Math.max(0,now-lastClockAt);lastClockAt=now;
+  if(!G||!clockInitial||!clockRunning||clockFlagged)return;
+  if(G.turn==="w")clockW=Math.max(0,clockW-elapsed);else clockB=Math.max(0,clockB-elapsed);
+  if(!multiplayer&&(clockW===0||clockB===0)){
+    clockFlagged=clockW===0?"w":"b";clockRunning=false;render();return;
+  }
+  clockPaint();
+}
+function clockStart(){
+  clearInterval(clockTick);lastClockAt=performance.now();
+  clockTick=setInterval(()=>{
+    clockStep();
+    // Periodic snapshots correct network latency and background-tab drift.
+    if(multiplayer&&playerColor&&clockRunning&&socket?.readyState===WebSocket.OPEN&&performance.now()-lastClockSync>=5000){
+      lastClockSync=performance.now();socket.send(JSON.stringify({type:"clock"}));
+    }
+  },200);
+}
+function resetClocks(){clockW=clockB=clockInitial*1000;clockFirstMoves={w:false,b:false};clockRunning=false;clockFlagged=null;clockStart();clockPaint()}
+function paintClockControls(){
+  document.getElementById("clockMinutes").value=clockInitial/60;document.getElementById("clockIncrement").value=clockIncrement;
+  document.querySelectorAll("[data-clock]").forEach(b=>b.classList.toggle("active",b.dataset.clock===`${clockInitial/60},${clockIncrement}`));
+}
+function lockClockControls(locked){document.querySelectorAll(".clock-settings input,.clock-settings button").forEach(e=>e.disabled=locked)}
+function setClockControl(minutes,increment){
+  if(multiplayer&&playerColor){paintClockControls();return;}
+  clockInitial=Math.max(0,Math.min(180,Number(minutes)||0))*60;clockIncrement=Math.max(0,Math.min(60,Number(increment)||0));paintClockControls();resetClocks();
+}
+function applyServerClock(msg){
+  if(!msg.clock)return;
+  const c=msg.clock;
+  clockInitial=c.base;clockIncrement=c.increment;clockW=c.w;clockB=c.b;clockFlagged=c.flagged||null;
+  clockRunning=!!c.running&&!msg.gameOver&&!clockFlagged;lastClockAt=performance.now();lastClockSync=lastClockAt;
+  paintClockControls();lockClockControls(true);clockPaint();
+}
 
 function getAudioContext(){
   if(!audioCtx){
@@ -585,6 +625,7 @@ function key(s){
 }
 
 function status(){
+  if(clockFlagged)return {over:true,text:flagText(clockFlagged)};
   const a=all(G),ch=check(G,G.turn);
 
   if(!a.length)
@@ -624,7 +665,9 @@ function san(before,from,m,promo,next){
 }
 
 function commitLocalMove(from,m,promo=null){
-  if(clockInitial){const mover=G.turn;clockFirstMoves[mover]=true;if(clockFirstMoves.w&&clockFirstMoves.b)clockRunning=true;if(clockRunning){if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000}lastClockAt=Date.now()}
+  clockStep();
+  if(status().over)return;
+  if(clockInitial){const mover=G.turn;clockFirstMoves[mover]=true;if(clockFirstMoves.w&&clockFirstMoves.b)clockRunning=true;if(clockRunning){if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000}lastClockAt=performance.now()}
   const before=clone(G);
   const next=apply(G,from,m,promo);
   const notation=san(before,from,m,promo,next);
@@ -638,13 +681,15 @@ function commitLocalMove(from,m,promo=null){
   G.positions.push(key(G));
   selected=null;targets=[];pending=null;
   document.getElementById("promo").classList.remove("open");
+  if(status().over)clockRunning=false;
   render();
   clockPaint();
 }
 
 function move(from,m,promo=null){
-  if(multiplayer && serverReady && !suppressNetworkMove){
-    if(!socket || socket.readyState!==WebSocket.OPEN)return;
+  if(status().over)return;
+  if(multiplayer && !suppressNetworkMove){
+    if(!serverReady || !playerColor || !socket || socket.readyState!==WebSocket.OPEN)return;
     socket.send(JSON.stringify({
       type:"move",
       from:{r:from.r,c:from.c},
@@ -964,6 +1009,11 @@ function roomMessage(text){
 
 function applyServerState(msg){
   const s=msg.state;
+  if(s.board.length===9&&variant!=="custom"){
+    variant=document.getElementById("variant").options[0].value;
+    document.getElementById("variant").value=variant;
+    document.getElementById("chess960Tools").hidden=true;
+  }
   G.board=s.board;
   G.turn=s.turn;
   G.castling=s.castling;
@@ -972,6 +1022,8 @@ function applyServerState(msg){
   G.fullmove=s.fullmove;
   G.history=s.history||[];
   G.positions=s.positions||[key(G)];
+  applyServerClock(msg);
+  if(msg.gameOver||status().over){premove=null;document.getElementById("promo").classList.remove("open")}
   if(premove&&G.turn===playerColor){
     const queued=premove;premove=null;
     const p=G.board[queued.from.r]?.[queued.from.c];
@@ -990,14 +1042,18 @@ function connectSocket(room){
   const proto=location.protocol==="https:"?"wss":"ws";
   const url=`${proto}://${location.host}/ws`;
   socket=new WebSocket(url);
+  const currentSocket=socket;
+  serverReady=false;
 
   socket.onopen=()=>{
+    if(socket!==currentSocket)return;
     serverReady=true;
     socket.send(JSON.stringify(room ? {type:"join",room} : {type:"create",clock:{base:clockInitial,increment:clockIncrement}}));
     setConnectionStatus("Подключение...");
   };
 
   socket.onmessage=(ev)=>{
+    if(socket!==currentSocket)return;
     let msg;
     try{msg=JSON.parse(ev.data)}catch{return}
 
@@ -1009,12 +1065,19 @@ function connectSocket(room){
       roomMessage(`Комната ${roomId} · вы играете ${playerColor==="w"?"белыми":"чёрными"}`);
       setConnectionStatus(msg.opponentConnected?"Соперник подключён":"Ожидание соперника");
       if(msg.state)applyServerState(msg);
+      if(msg.gameOver)setConnectionStatus("Партия завершена");
       return;
     }
 
     if(msg.type==="opponent"){
       setConnectionStatus(msg.connected?"Соперник подключён":"Соперник отключился");
       roomMessage(msg.connected?`Комната ${roomId} · игра продолжается`:`Комната ${roomId} · ожидаем переподключение`);
+      return;
+    }
+
+    if(msg.type==="clock"){
+      const previousFlag=clockFlagged;applyServerClock(msg);
+      if(clockFlagged&&!previousFlag){premove=null;selected=null;targets=[];pending=null;document.getElementById("promo").classList.remove("open");render();}
       return;
     }
 
@@ -1031,12 +1094,14 @@ function connectSocket(room){
     }
 
     if(msg.type==="error"){
+      if(!playerColor){multiplayer=false;lockClockControls(false);}
       roomMessage(msg.message||"Ошибка");
       setConnectionStatus("Ошибка");
       return;
     }
 
     if(msg.type==="reset"){
+      premove=null;document.getElementById("promo").classList.remove("open");
       applyServerState(msg);
       setConnectionStatus(msg.opponentConnected?"Соперник подключён":"Ожидание соперника");
       return;
@@ -1044,11 +1109,14 @@ function connectSocket(room){
   };
 
   socket.onclose=()=>{
+    if(socket!==currentSocket)return;
     serverReady=false;
     if(multiplayer)setConnectionStatus("Соединение закрыто");
+    if(!playerColor){multiplayer=false;lockClockControls(false);}
   };
 
   socket.onerror=()=>{
+    if(socket!==currentSocket)return;
     serverReady=false;
     setConnectionStatus("Ошибка соединения");
   };
@@ -1056,6 +1124,7 @@ function connectSocket(room){
 
 function createRoom(){
   multiplayer=true;
+  clockRunning=false;clockFlagged=null;lockClockControls(true);
   playerColor=null;
   connectSocket(null);
 }
@@ -1067,13 +1136,14 @@ function joinRoom(){
     return;
   }
   multiplayer=true;
+  clockRunning=false;clockFlagged=null;lockClockControls(true);
   playerColor=null;
   connectSocket(code);
 }
 
 function networkNewGame(){
-  if(multiplayer && socket?.readyState===WebSocket.OPEN){
-    socket.send(JSON.stringify({type:"reset"}));
+  if(multiplayer){
+    if(playerColor&&socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"reset"}));
   }else{
     reset();
   }

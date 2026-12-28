@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const WebSocket = require("ws");
+const { createClock, snapshot, expire, afterMove, deadline } = require("./src/clock.cjs");
 
 const PORT = Number(process.env.PORT || 3000);
 const CLIENT = path.join(__dirname, "client", "index.html");
@@ -318,7 +319,28 @@ function broadcast(room,obj){
 }
 
 function roomStatus(room){
-  return gameStatus(room.state);
+  return room.clock.flagged ? {over:true,flagged:room.clock.flagged} : gameStatus(room.state);
+}
+
+function clockState(room){
+  return {clock:snapshot(room.clock,room.state.turn),gameOver:roomStatus(room).over};
+}
+
+function expireRoom(room,now=Date.now()){
+  if(!expire(room.clock,room.state.turn,now))return false;
+  clearTimeout(room.timer);
+  broadcast(room,{type:"state",state:publicState(room),...clockState(room)});
+  return true;
+}
+
+function scheduleClock(room){
+  clearTimeout(room.timer);
+  const due=deadline(room.clock,room.state.turn);
+  if(due===null)return;
+  room.timer=setTimeout(()=>{
+    if(!expireRoom(room))scheduleClock(room);
+  },Math.max(1,Math.ceil(due-Date.now())));
+  room.timer.unref();
 }
 
 function notifyRoom(room){
@@ -327,21 +349,22 @@ function notifyRoom(room){
 }
 
 function attachPlayer(ws,room,color){
+  expireRoom(room);
   const player={ws,color};
   if(color==="w")room.white=player;else room.black=player;
 
   send(ws,{
     type:"room",room:room.id,color,
     opponentConnected:!!(color==="w"?room.black:room.white),
-    state:publicState(room)
+    state:publicState(room),...clockState(room)
   });
   notifyRoom(room);
 }
 
-function newRoom(){
+function newRoom(control){
   let id;
   do{id=code()}while(rooms.has(id));
-  const room={id,state:makeState(),white:null,black:null};
+  const room={id,state:makeState(),clock:createClock(control),white:null,black:null,timer:null};
   rooms.set(id,room);
   return room;
 }
@@ -355,7 +378,7 @@ function handleMessage(ws,msg){
 
   if(msg.type==="create"){
     if(ws.roomId)return send(ws,{type:"error",message:"Вы уже находитесь в комнате."});
-    const room=newRoom();
+    const room=newRoom(msg.clock);
     ws.roomId=room.id;
     attachPlayer(ws,room,"w");
     return;
@@ -380,10 +403,15 @@ function handleMessage(ws,msg){
 
   if(msg.type==="reset"){
     room.state=makeState();
-    broadcast(room,{type:"reset",state:publicState(room),opponentConnected:!!(room.white&&room.black)});
+    room.clock=createClock(room.clock);
+    scheduleClock(room);
+    broadcast(room,{type:"reset",state:publicState(room),...clockState(room),opponentConnected:!!(room.white&&room.black)});
     return;
   }
 
+  const receivedAt=Date.now();
+  expireRoom(room,receivedAt);
+  if(msg.type==="clock")return send(ws,{type:"clock",...clockState(room)});
   if(msg.type!=="move")return;
 
   if(!room.white||!room.black)return send(ws,{type:"error",message:"Ожидаем второго игрока."});
@@ -413,6 +441,8 @@ function handleMessage(ws,msg){
   room.state=next;
 
   const st=roomStatus(room);
+  afterMove(room.clock,playerColor,st.over,receivedAt);
+  scheduleClock(room);
   broadcast(room,{
     type:"state",
     state:publicState(room),
@@ -421,7 +451,7 @@ function handleMessage(ws,msg){
       capture:!!before.board[to.r][to.c]||!!m.enPassant,
       special:!!m.castle||!!m.commanderSwap||!!m.commanderJump
     },
-    gameOver:st.over
+    ...clockState(room)
   });
 }
 
@@ -472,7 +502,7 @@ wss.on("connection",ws=>{
     if(room.black?.ws===ws)room.black=null;
     notifyRoom(room);
     // Keep the room for reconnection / second player for a while.
-    if(!room.white&&!room.black)setTimeout(()=>{if(!room.white&&!room.black)rooms.delete(id)},30*60*1000);
+    if(!room.white&&!room.black)setTimeout(()=>{if(!room.white&&!room.black){clearTimeout(room.timer);rooms.delete(id)}},30*60*1000);
   });
 });
 
