@@ -30,3 +30,12 @@ test('Cloudflare uses the same standard rules and rejects illegal promotion and 
   assert.equal(w.last('state').gameOver,true);assert.equal(b.last('state').gameOver,true);
   await send(w,move(6,0,5));assert.match(w.last('error').message,/завершена/);
 });
+
+test('Durable Object persists pregame time control and rejects edits after first move',async()=>{
+  const {ChessRoom}=await import('../src/room.js');let saved;const storage={async get(){return structuredClone(saved);},async put(k,v){saved=structuredClone(v);},async setAlarm(){},async deleteAlarm(){}};const obj=new ChessRoom({storage},{}),w=socket(),b=socket();const send=(s,o)=>obj.message(s,JSON.stringify(o));
+  await send(w,{type:'create',clock:{base:0,increment:0}});const id=w.last('room').room;await send(b,{type:'join',room:id});
+  await send(b,{type:'clockControl',clock:{base:300,increment:3}});assert.equal(b.last('error').clock.base,0);
+  await send(w,{type:'clockControl',clock:{base:120,increment:2}});assert.equal(b.last('clock').clock.base,120);assert.equal(saved[id].clock.increment,2);
+  await send(w,move(7,0,6));await send(w,{type:'clockControl',clock:{base:0,increment:0}});assert.equal(w.last('error').clock.base,120);assert.equal(saved[id].clock.base,120);
+  await send(w,{type:'reset'});await send(w,{type:'clockControl',clock:{base:0,increment:0}});assert.equal(saved[id].clock.base,0);await send(w,move(7,0,6));await send(w,{type:'clockControl',clock:{base:60,increment:0}});assert.equal(w.last('error').clock.base,0);
+});

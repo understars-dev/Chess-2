@@ -40,3 +40,16 @@ test('Node room supports Chess960 setup, rejects invalid promotion, preserves pl
   returned.send({type:'join',room:room.room,token:room.token});const back=await returned.next(type('room'));assert.equal(back.color,'w');assert.equal(back.state.history.length,1);
   b.send(move(1,0,2));await returned.next(state(2));returned.send({type:'reset'});const reset=await returned.next(type('reset'));assert.equal(reset.state.variant,'960');assert.equal(reset.state.chess960Index,959);assert.deepEqual(reset.state.board,room.state.board);
 });
+
+test('Node permits pregame creator settings, locks after the first move and unlocks on reset',async t=>{
+  const p=await port(),proc=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(p)}});t.after(()=>proc.kill());await once(proc.stdout,'data');const url='ws://127.0.0.1:'+p+'/ws',w=await client(url),b=await client(url);t.after(()=>{w.ws.terminate();b.ws.terminate()});
+  w.send({type:'create',clock:{base:0,increment:0}});const room=await w.next(type('room'));b.send({type:'join',room:room.room});await b.next(type('room'));
+  b.send({type:'clockControl',clock:{base:60,increment:0}});const bad=await b.next(type('error'));assert.equal(bad.clock.base,0);
+  w.send({type:'clockControl',clock:{base:300,increment:5}});assert.equal((await w.next(type('clock'))).clock.w,300000);assert.equal((await b.next(type('clock'))).clock.increment,5);
+  w.send(move(7,0,6));let initial=await w.next(state(1));assert.equal(initial.clock.running,false);await b.next(state(1));
+  w.send({type:'clockControl',clock:{base:0,increment:0}});assert.equal((await w.next(type('error'))).clock.base,300);
+  b.send(move(1,0,2));await w.next(state(2));await b.next(state(2));
+  w.send({type:'clockControl',clock:{base:60,increment:1}});assert.equal((await w.next(type('error'))).clock.base,300);
+  w.send({type:'reset'});await w.next(type('reset'));await b.next(type('reset'));w.send({type:'clockControl',clock:{base:0,increment:0}});assert.equal((await w.next(type('clock'))).clock.base,0);await b.next(type('clock'));
+  w.send(move(7,0,6));await w.next(state(1));w.send({type:'clockControl',clock:{base:60,increment:0}});assert.equal((await w.next(type('error'))).clock.base,0);
+});

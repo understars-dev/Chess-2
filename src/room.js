@@ -2,7 +2,7 @@ import { makeState as newGame, makeMove, status, validSetup, mode, upgradeState 
 import clocks from "./clock.cjs";
 import seats from "./seats.cjs";
 const {seatFor,reserve}=seats;
-const { createClock, snapshot, expire, afterMove, deadline } = clocks;
+const { createClock, configureClock, snapshot, expire, afterMove, deadline } = clocks;
 
 export class ChessRoom {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; this.sockets = new Map(); this.rooms = new Map(); this.queue = Promise.resolve(); }
@@ -100,6 +100,12 @@ export class ChessRoom {
     }
     if(await this.expireRoom(room,receivedAt))await this.scheduleAlarm();
     if(msg.type==="clock")return this.send(ws,{type:"clock",...this.clockState(room)});
+    if(msg.type==="clockControl"){
+      const next=configureClock(room.state,color,msg.clock,receivedAt);
+      if(!next)return this.send(ws,{type:"error",message:"Контроль времени может изменить только создатель комнаты до первого хода.",...this.clockState(room)});
+      room.clock=next;await this.persist();await this.scheduleAlarm();
+      this.broadcast(room,{type:"clock",...this.clockState(room)});return;
+    }
     if(msg.type==="move"){
       if(!room.white||!room.black)return this.send(ws,{type:"error",message:"Ожидаем второго игрока."});
       if(room.state.turn!==color)return this.send(ws,{type:"error",message:"Сейчас ход соперника."});
