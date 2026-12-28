@@ -29,3 +29,14 @@ test('Node no-clock room accepts opening moves and has no flag',async t=>{
   w.send({type:'create',clock:{base:0,increment:0}});const room=await w.next(type('room'));b.send({type:'join',room:room.room});await b.next(type('room'));
   w.send(move(7,0,6));await w.next(state(1));b.send(move(1,0,2));const s=await w.next(state(2));assert.equal(s.clock.base,0);assert.equal(s.clock.running,false);assert.equal(s.gameOver,false);
 });
+
+test('Node room supports Chess960 setup, rejects invalid promotion, preserves player seat after disconnect',async t=>{
+  const p=await port(),proc=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(p)}});t.after(()=>proc.kill());await once(proc.stdout,'data');const url='ws://127.0.0.1:'+p+'/ws',w=await client(url),b=await client(url);t.after(()=>{w.ws.terminate();b.ws.terminate()});
+  w.send({type:'create',variant:'960',chess960Index:959,clock:{base:0}});const room=await w.next(type('room'));assert.equal(room.state.board.length,8);assert.equal(room.state.chess960Index,959);assert.ok(room.token);
+  b.send({type:'join',room:room.room});const joined=await b.next(type('room'));assert.deepEqual(joined.state,room.state);assert.notEqual(joined.token,room.token);
+  w.send({...move(6,0,5),promotion:'q'});await w.next(type('error'));w.send(move(6,0,5));await w.next(state(1));await b.next(state(1));
+  w.ws.close();await b.next(x=>x.type==='opponent'&&!x.connected);
+  const stranger=await client(url),returned=await client(url);t.after(()=>{stranger.ws.terminate();returned.ws.terminate()});stranger.send({type:'join',room:room.room});await stranger.next(type('error'));
+  returned.send({type:'join',room:room.room,token:room.token});const back=await returned.next(type('room'));assert.equal(back.color,'w');assert.equal(back.state.history.length,1);
+  b.send(move(1,0,2));await returned.next(state(2));returned.send({type:'reset'});const reset=await returned.next(type('reset'));assert.equal(reset.state.variant,'960');assert.equal(reset.state.chess960Index,959);assert.deepEqual(reset.state.board,room.state.board);
+});

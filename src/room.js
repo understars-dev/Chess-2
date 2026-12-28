@@ -1,5 +1,7 @@
-import { makeState as newGame, makeMove, status } from "./engine.js";
+import { makeState as newGame, makeMove, status, validSetup, mode, upgradeState } from "./engine.js";
 import clocks from "./clock.cjs";
+import seats from "./seats.cjs";
+const {seatFor,reserve}=seats;
 const { createClock, snapshot, expire, afterMove, deadline } = clocks;
 
 export class ChessRoom {
@@ -24,12 +26,13 @@ export class ChessRoom {
 
   async persist() {
     const data={};
-    for(const [id,room] of this.rooms)data[id]={id,state:room.state,clock:room.clock};
+    for(const [id,room] of this.rooms)data[id]={id,state:room.state,clock:room.clock,seats:room.seats};
     await this.ctx.storage.put("rooms",data);
   }
   async read() {
     const saved=await this.ctx.storage.get("rooms")||{};
     for(const [id,room] of Object.entries(saved))if(!this.rooms.has(id)){
+      room.state=upgradeState(room.state);
       const clock=room.clock||createClock();
       // Older records could contain a zero clock without a persisted result.
       if(clock.base>0&&clock.running&&!clock.flagged&&(clock.w===0||clock.b===0)){clock.flagged=clock.w===0?"w":"b";clock.running=false;}
@@ -73,22 +76,25 @@ export class ChessRoom {
     if (msg.type === "create") {
       if(this.sockets.has(ws))return this.send(ws,{type:"error",message:"Вы уже находитесь в комнате."});
       let id; do { id = crypto.randomUUID().slice(0,8).toUpperCase(); } while (rooms.has(id));
-      const room = { id, state: newGame(), clock:createClock(msg.clock), white: null, black: null };
+      const variant=msg.variant??"custom",index=msg.chess960Index??(variant==="960"?518:null);
+      if(!validSetup(variant,index))return this.send(ws,{type:"error",message:"Некорректный режим игры."});
+      const room = { id, state: newGame(variant,index), clock:createClock(msg.clock), white: null, black: null, seats:{w:null,b:null} };
       rooms.set(id,room); await this.attach(ws, room, "w"); return;
     }
     if (msg.type === "join") {
       if(this.sockets.has(ws))return this.send(ws,{type:"error",message:"Вы уже находитесь в комнате."});
       const id = String(msg.room || "").toUpperCase(), room = rooms.get(id);
       if (!room) return this.send(ws, {type:"error",message:"Комната не найдена."});
-      if (room.white && room.black) return this.send(ws, {type:"error",message:"Комната уже заполнена."});
-      await this.attach(ws, room, room.white ? "b" : "w"); return;
+      const color=seatFor(room,msg.token);
+      if(!color)return this.send(ws,{type:"error",message:"Место занято или недействительный ключ игрока."});
+      await this.attach(ws, room, color); return;
     }
     const id = this.sockets.get(ws), room = rooms.get(id);
     if (!room) return this.send(ws, {type:"error",message:"Сначала создайте или подключитесь к комнате."});
     const color = room.white?.ws === ws ? "w" : room.black?.ws === ws ? "b" : null;
     if(!color)return this.send(ws,{type:"error",message:"Игрок не зарегистрирован."});
     if (msg.type === "reset") {
-      room.state = newGame(); room.clock=createClock(room.clock);
+      room.state = newGame(mode(room.state),room.state.chess960Index??undefined); room.clock=createClock(room.clock);
       await this.persist(); await this.scheduleAlarm();
       this.broadcast(room,{type:"reset",state:room.state,...this.clockState(room),opponentConnected:!!(room.white&&room.black)}); return;
     }
@@ -98,7 +104,7 @@ export class ChessRoom {
       if(!room.white||!room.black)return this.send(ws,{type:"error",message:"Ожидаем второго игрока."});
       if(room.state.turn!==color)return this.send(ws,{type:"error",message:"Сейчас ход соперника."});
       if(room.clock.flagged||status(room.state).over)return this.send(ws,{type:"error",message:"Партия уже завершена."});
-      const result=makeMove(room.state,msg.from,msg.to,msg.promotion||null);
+      const result=makeMove(room.state,msg.from,msg.to,msg.promotion??null);
       if(!result)return this.send(ws,{type:"error",message:"Недопустимый ход."});
       room.state=result.state;
       afterMove(room.clock,color,status(room.state).over,receivedAt);
@@ -110,11 +116,14 @@ export class ChessRoom {
 
   async attach(ws, room, color) {
     await this.expireRoom(room);
-    const player = {ws}; room[color === "w" ? "white" : "black"] = player;
+    const token=reserve(room,color,()=>crypto.randomUUID());
+    const seat=color==="w"?"white":"black",previous=room[seat]?.ws;
+    room[seat]={ws};
+    if(previous&&previous!==ws){this.sockets.delete(previous);try{previous.close(4001,"Reconnected")}catch{}}
     this.sockets.set(ws, room.id);
     try { await this.persist(); } catch (error) { this.send(ws,{type:"error",message:"Не удалось сохранить комнату."}); return; }
     await this.scheduleAlarm();
-    this.send(ws,{type:"room",room:room.id,color,opponentConnected:!!(color === "w" ? room.black : room.white),state:room.state,...this.clockState(room)});
+    this.send(ws,{type:"room",room:room.id,color,token,opponentConnected:!!(color === "w" ? room.black : room.white),state:room.state,...this.clockState(room)});
     this.broadcast(room,{type:"opponent",connected:!!(room.white&&room.black)});
   }
 
