@@ -5,7 +5,8 @@
   "description": "9x9 multiplayer chess with Commander",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "ws": "^8.18.0"
