@@ -69,7 +69,7 @@ text-shadow:none;
 h1{margin:0 0 4px;font-size:25px}.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
 .status{background:#252525;padding:12px;border-radius:8px;margin-bottom:14px;font-weight:700}
 .clockbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}.clockbar label{background:#151515;padding:10px;border-radius:8px;color:#bbb}.clockbar output{float:right;color:#fff;font-variant-numeric:tabular-nums;font-weight:700}.clockbar .active-clock{outline:2px solid #d5b66a;color:#fff}.time-control{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;color:#aaa;font-size:12px}.time-control select{background:#222;color:#fff;border:1px solid #444;border-radius:5px;padding:5px}
-.clock-settings{margin:0 0 14px;padding:10px;background:#151515;border:1px solid #292929;border-radius:8px}.clock-inputs{display:flex;align-items:center;justify-content:center;gap:8px;color:#aaa}.clock-inputs label{flex:1;text-align:center;font-size:11px}.clock-inputs input{display:block;width:100%;margin-top:5px;padding:7px;background:#263f0f;color:white;border:1px solid #456b20;border-radius:6px;text-align:center;font:700 18px system-ui}.clock-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:8px}.clock-presets button{padding:6px 2px;font-size:12px;color:#aaa}.clock-presets button.active{background:#5b921b;border-color:#5b921b;color:white}
+.clock-settings{margin:0 0 14px;padding:10px;background:#151515;border:1px solid #292929;border-radius:8px}.clock-inputs{display:flex;align-items:center;justify-content:center;gap:8px;color:#aaa}.clock-inputs label{flex:1;text-align:center;font-size:11px}.clock-inputs input{display:block;width:100%;margin-top:5px;padding:7px;background:#263f0f;color:white;border:1px solid #456b20;border-radius:6px;text-align:center;font:700 18px system-ui}.clock-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:8px}.clock-presets button{padding:6px 2px;font-size:12px;color:#aaa}.clock-presets button.active{background:#5b921b;border-color:#5b921b;color:white}.clock-settings :disabled{opacity:.55;cursor:not-allowed}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
 button{background:#2b2b2b;color:#fff;border:1px solid #444;border-radius:7px;padding:10px;cursor:pointer;font:inherit}
 button:hover{background:#383838}button.active{background:#555;border-color:#777}
@@ -240,22 +240,31 @@ function clockStart(){
     }
   },200);
 }
-function resetClocks(){clockW=clockB=clockInitial*1000;clockFirstMoves={w:false,b:false};clockRunning=false;clockFlagged=null;clockStart();clockPaint()}
-function paintClockControls(){
-  document.getElementById("clockMinutes").value=clockInitial/60;document.getElementById("clockIncrement").value=clockIncrement;
-  document.querySelectorAll("[data-clock]").forEach(b=>b.classList.toggle("active",b.dataset.clock===`${clockInitial/60},${clockIncrement}`));
+function resetClocks(){clockW=clockB=clockInitial*1000;clockFirstMoves={w:false,b:false};clockRunning=false;clockFlagged=null;clockStart();updateClockControls();clockPaint()}
+function paintClockControls(base=clockInitial,increment=clockIncrement){
+  document.getElementById("clockMinutes").value=base/60;document.getElementById("clockIncrement").value=increment;
+  document.querySelectorAll("[data-clock]").forEach(b=>b.classList.toggle("active",b.dataset.clock===`${base/60},${increment}`));
 }
 function lockClockControls(locked){document.querySelectorAll(".clock-settings input,.clock-settings button").forEach(e=>e.disabled=locked)}
+function clockControlsLocked(){
+  return !!G?.history.length || (multiplayer&&(playerColor!=="w"||!serverReady||socket?.readyState!==WebSocket.OPEN));
+}
+function updateClockControls(){lockClockControls(clockControlsLocked())}
 function setClockControl(minutes,increment){
-  if(multiplayer&&playerColor){paintClockControls();return;}
-  clockInitial=Math.max(0,Math.min(180,Number(minutes)||0))*60;clockIncrement=Math.max(0,Math.min(60,Number(increment)||0));paintClockControls();resetClocks();
+  if(clockControlsLocked()){paintClockControls();updateClockControls();return;}
+  const base=Math.max(0,Math.min(180,Number(minutes)||0))*60,inc=Math.max(0,Math.min(60,Number(increment)||0));
+  if(multiplayer){
+    // Keep typed values visible while the server acknowledges the selection.
+    paintClockControls(base,inc);socket.send(JSON.stringify({type:"clockControl",clock:{base,increment:inc}}));return;
+  }
+  clockInitial=base;clockIncrement=inc;paintClockControls();resetClocks();
 }
 function applyServerClock(msg){
   if(!msg.clock)return;
   const c=msg.clock;
   clockInitial=c.base;clockIncrement=c.increment;clockW=c.w;clockB=c.b;clockFlagged=c.flagged||null;
   clockRunning=!!c.running&&!msg.gameOver&&!clockFlagged;lastClockAt=performance.now();lastClockSync=lastClockAt;
-  paintClockControls();lockClockControls(true);clockPaint();
+  paintClockControls();updateClockControls();clockPaint();
 }
 
 function getAudioContext(){
@@ -330,7 +339,7 @@ function commitLocalMove(from,m,promo=null){
   if(!result)return;
   if(clockInitial){const mover=G.turn;clockFirstMoves[mover]=true;if(clockFirstMoves.w&&clockFirstMoves.b)clockRunning=true;if(clockRunning){if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000}lastClockAt=performance.now()}
   playMoveSound(result.capture,result.special);
-  G=result.state;
+  G=result.state;updateClockControls();
   selected=null;targets=[];pending=null;
   document.getElementById("promo").classList.remove("open");
   if(status().over)clockRunning=false;
@@ -739,7 +748,8 @@ function connectSocket(room){
     }
 
     if(msg.type==="error"){
-      if(!playerColor){multiplayer=false;lockClockControls(false);document.getElementById("leaveRoom").disabled=true;}
+      if(!playerColor){multiplayer=false;updateClockControls();document.getElementById("leaveRoom").disabled=true;}
+      if(msg.clock)applyServerClock(msg);
       roomMessage(msg.message||"Ошибка");
       setConnectionStatus("Ошибка");
       return;
@@ -757,12 +767,13 @@ function connectSocket(room){
     if(socket!==currentSocket)return;
     serverReady=false;
     if(multiplayer)setConnectionStatus("Соединение закрыто");
-    if(!playerColor){multiplayer=false;lockClockControls(false);document.getElementById("leaveRoom").disabled=true;}
+    if(!playerColor){multiplayer=false;document.getElementById("leaveRoom").disabled=true;}
+    updateClockControls();
   };
 
   socket.onerror=()=>{
     if(socket!==currentSocket)return;
-    serverReady=false;
+    serverReady=false;updateClockControls();
     setConnectionStatus("Ошибка соединения");
   };
 }

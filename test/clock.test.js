@@ -35,3 +35,12 @@ test('zero means no clock and invalid controls use defaults',()=>{
   assert.equal(createClock({base:null}).base,600);
   assert.equal(createClock({base:Infinity,increment:999}).increment,60);
 });
+
+test('only White may change valid clocks before the first legal move, including untimed games',()=>{
+  const {configureClock}=require('../src/clock.cjs');const initial={history:[]};
+  assert.equal(configureClock(initial,'w',{base:0,increment:0},123).base,0);
+  assert.equal(configureClock(initial,'w',{base:300,increment:5},123).w,300000);
+  assert.equal(configureClock(initial,'b',{base:300,increment:5}),null);
+  assert.equal(configureClock(initial,'w',{base:Infinity,increment:5}),null);
+  assert.equal(configureClock({history:[{}]},'w',{base:0,increment:0}),null);
+});

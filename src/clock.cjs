@@ -9,6 +9,14 @@ function createClock(control, now = Date.now()) {
   return { base, increment, w: base * 1000, b: base * 1000,
     stamp: now, first: { w: false, b: false }, running: false, flagged: null };
 }
+// Only White (the room creator) can make a pre-match change. The move history,
+// not whether a timer is running, locks the control even in untimed games.
+function configureClock(state,color,control,now=Date.now()) {
+  if(color!=="w"||!Array.isArray(state.history)||state.history.length!==0)return null;
+  if(typeof control?.base!=="number"||!Number.isFinite(control.base)||control.base<0||control.base>10800||
+     typeof control?.increment!=="number"||!Number.isFinite(control.increment)||control.increment<0||control.increment>60)return null;
+  return createClock(control,now);
+}
 // Returns a non-mutating view at the supplied time. Only the server can flag a player.
 function snapshot(clock, turn, now = Date.now()) {
   const view = { ...clock, first: { ...clock.first } };
@@ -40,4 +48,4 @@ function afterMove(clock, color, over, now = Date.now()) {
 function deadline(clock, turn) {
   return clock.running && clock.base > 0 && !clock.flagged ? clock.stamp + clock[turn] : null;
 }
-module.exports = { createClock, snapshot, expire, afterMove, deadline };
+module.exports = { createClock, configureClock, snapshot, expire, afterMove, deadline };

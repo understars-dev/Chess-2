@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const WebSocket = require("ws");
-const { createClock, snapshot, expire, afterMove, deadline } = require("./src/clock.cjs");
+const { createClock, configureClock, snapshot, expire, afterMove, deadline } = require("./src/clock.cjs");
 
 const PORT = Number(process.env.PORT || 3000);
 const CLIENT = path.join(__dirname, "client", "index.html");
@@ -120,6 +120,12 @@ function handleMessage(ws,msg){
   const receivedAt=Date.now();
   expireRoom(room,receivedAt);
   if(msg.type==="clock")return send(ws,{type:"clock",...clockState(room)});
+  if(msg.type==="clockControl"){
+    const next=configureClock(room.state,playerColor,msg.clock,receivedAt);
+    if(!next)return send(ws,{type:"error",message:"Контроль времени может изменить только создатель комнаты до первого хода.",...clockState(room)});
+    room.clock=next;scheduleClock(room);
+    broadcast(room,{type:"clock",...clockState(room)});return;
+  }
   if(msg.type!=="move")return;
 
   if(!room.white||!room.black)return send(ws,{type:"error",message:"Ожидаем второго игрока."});
