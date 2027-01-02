@@ -129,6 +129,8 @@ body{padding:8px}
   <div id="roomInfo" class="room-info"></div>
 </div>
 <div class="controls">
+<label>Соперник / Opponent<select id="opponentMode"><option value="human">Два игрока / Two players</option><option value="ai">Компьютер / Computer</option></select></label>
+<label>Сторона ИИ / AI side<select id="aiSide"><option value="b">Чёрные / Black</option><option value="w">Белые / White</option></select></label>
 <button id="new">New Game</button><button id="flip">Повернуть доску</button>
 <button id="white" class="active">Играть белыми</button><button id="black">Играть чёрными</button>
 <label>Режим<select id="variant"><option value="custom">Девятка</option><option value="standard">Классические шахматы</option><option value="960">Fischer Random 960</option></select></label>
@@ -180,6 +182,7 @@ let G,orientation="w",selected=null,targets=[],pending=null;
 
 let socket = null;
 let multiplayer = false;
+let aiEnabled=false,aiColor="b",aiTimer=null;
 let roomId = null;
 let playerColor = null;
 let premove=null;
@@ -642,6 +645,23 @@ function commitLocalMove(from,m,promo=null){
   clockPaint();
 }
 
+const aiValues={p:100,n:320,b:330,r:500,q:900,k:20000,c:650};
+function aiEvaluate(s,color){let score=0;for(let r=0;r<boardSize();r++)for(let c=0;c<boardSize();c++){const p=s.board[r][c];if(!p)continue;const center=(boardSize()-1)/2,bonus=p.type==="k"?0:Math.round(4*(2*center-Math.abs(r-center)-Math.abs(c-center)));score+=(p.color===color?1:-1)*((aiValues[p.type]||0)+bonus)}return score}
+function aiChoose(s){
+  const moves=all(s,s.turn),color=s.turn;if(!moves.length)return null;
+  let best=-Infinity,choices=[];
+  for(const candidate of moves){
+    const p=s.board[candidate.from.r][candidate.from.c],promotion=p.type==="p"&&(candidate.to.r===0||candidate.to.r===lastRank())?"q":null;
+    const next=apply(s,candidate.from,candidate.to,promotion);let value=aiEvaluate(next,color);
+    const replies=all(next,next.turn);
+    if(!replies.length)value=check(next,next.turn)?100000:0;
+    else{let worst=Infinity;for(const reply of replies){const rp=next.board[reply.from.r][reply.from.c],pr=rp.type==="p"&&(reply.to.r===0||reply.to.r===lastRank())?"q":null;worst=Math.min(worst,aiEvaluate(apply(next,reply.from,reply.to,pr),color))}value=worst}
+    if(value>best){best=value;choices=[]}if(value===best)choices.push({...candidate,promotion});
+  }
+  return choices[Math.floor(Math.random()*choices.length)];
+}
+function scheduleAI(){clearTimeout(aiTimer);if(!aiEnabled||multiplayer||!G||G.turn!==aiColor||status().over)return;aiTimer=setTimeout(()=>{if(!aiEnabled||multiplayer||G.turn!==aiColor||status().over)return;const m=aiChoose(G);if(m)commitLocalMove(m.from,m.to,m.promotion)},250)}
+
 function move(from,m,promo=null){
   if(multiplayer && serverReady && !suppressNetworkMove){
     if(!socket || socket.readyState!==WebSocket.OPEN)return;
@@ -654,10 +674,12 @@ function move(from,m,promo=null){
     return;
   }
   commitLocalMove(from,m,promo);
+  scheduleAI();
 }
 
 function clickSquare(r,c){
   if(status().over)return;
+  if(aiEnabled&&!multiplayer&&G.turn===aiColor)return;
   if(multiplayer && playerColor!==G.turn){
     if(!premove){
       const p=G.board[r][c];
@@ -846,6 +868,7 @@ function render(){
       }
 
       z.addEventListener("dragstart",ev=>{
+        if(aiEnabled&&!multiplayer&&G.turn===aiColor)return ev.preventDefault();
         if(piece.color!==G.turn || (multiplayer && playerColor!==G.turn))return ev.preventDefault();
         selected={r,c};
         targets=legal(G,r,c);
@@ -1080,6 +1103,7 @@ function networkNewGame(){
 }
 
 function reset(){
+  clearTimeout(aiTimer);
   G={
     board:board0(),
     turn:"w",
@@ -1095,9 +1119,12 @@ function reset(){
   selected=null;
   targets=[];
   render();
+  scheduleAI();
 }
 
 document.getElementById("new").onclick=networkNewGame;
+document.getElementById("opponentMode").onchange=ev=>{aiEnabled=ev.target.value==="ai";if(multiplayer&&aiEnabled){aiEnabled=false;ev.target.value="human";return}reset()};
+document.getElementById("aiSide").onchange=ev=>{aiColor=ev.target.value;if(aiEnabled&&!multiplayer)reset()};
 languageToggle.onclick=()=>setLanguage(uiLanguage==="ru"?"en":"ru");
 document.getElementById("clockMinutes").onchange=()=>setClockControl(document.getElementById("clockMinutes").value,document.getElementById("clockIncrement").value);
 document.getElementById("clockIncrement").onchange=()=>setClockControl(document.getElementById("clockMinutes").value,document.getElementById("clockIncrement").value);
