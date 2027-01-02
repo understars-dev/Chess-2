@@ -69,7 +69,7 @@ text-shadow:none;
 h1{margin:0 0 4px;font-size:25px}.sub{color:var(--muted);font-size:13px;margin-bottom:16px}
 .status{background:#252525;padding:12px;border-radius:8px;margin-bottom:14px;font-weight:700}
 .clockbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}.clockbar label{background:#151515;padding:10px;border-radius:8px;color:#bbb}.clockbar output{float:right;color:#fff;font-variant-numeric:tabular-nums;font-weight:700}.clockbar .active-clock{outline:2px solid #d5b66a;color:#fff}.time-control{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;color:#aaa;font-size:12px}.time-control select{background:#222;color:#fff;border:1px solid #444;border-radius:5px;padding:5px}
-.clock-settings{margin:0 0 14px;padding:10px;background:#151515;border:1px solid #292929;border-radius:8px}.clock-inputs{display:flex;align-items:center;justify-content:center;gap:8px;color:#aaa}.clock-inputs label{flex:1;text-align:center;font-size:11px}.clock-inputs input{display:block;width:100%;margin-top:5px;padding:7px;background:#263f0f;color:white;border:1px solid #456b20;border-radius:6px;text-align:center;font:700 18px system-ui}.clock-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:8px}.clock-presets button{padding:6px 2px;font-size:12px;color:#aaa}.clock-presets button.active{background:#5b921b;border-color:#5b921b;color:white}
+.clock-settings{margin:0 0 14px;padding:10px;background:#151515;border:1px solid #292929;border-radius:8px}.clock-inputs{display:flex;align-items:center;justify-content:center;gap:8px;color:#aaa}.clock-inputs label{flex:1;text-align:center;font-size:11px}.clock-inputs input{display:block;width:100%;margin-top:5px;padding:7px;background:#263f0f;color:white;border:1px solid #456b20;border-radius:6px;text-align:center;font:700 18px system-ui}.clock-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:8px}.clock-presets button{padding:6px 2px;font-size:12px;color:#aaa}.clock-presets button.active{background:#5b921b;border-color:#5b921b;color:white}.clock-settings :disabled{opacity:.55;cursor:not-allowed}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
 button{background:#2b2b2b;color:#fff;border:1px solid #444;border-radius:7px;padding:10px;cursor:pointer;font:inherit}
 button:hover{background:#383838}button.active{background:#555;border-color:#777}
@@ -121,6 +121,7 @@ body{padding:8px}
   <div class="room-row">
     <button id="createRoom" type="button">Создать комнату</button>
     <button id="joinRoom" type="button">Подключиться</button>
+    <button id="leaveRoom" type="button" disabled>Выйти</button>
   </div>
   <div class="room-row">
     <input id="roomCode" type="text" maxlength="8" placeholder="Код комнаты" autocomplete="off">
@@ -150,6 +151,7 @@ body{padding:8px}
 </aside></div>
 <div id="promo" class="promo"><div class="pbox"><div>Выберите фигуру</div><div id="poptions" class="poptions"></div></div></div>
 
+<script src="engine.js"></script>
 <script>
 "use strict";
 
@@ -184,6 +186,9 @@ let socket = null;
 let multiplayer = false;
 let aiEnabled=false,aiColor="b",aiTimer=null;
 let roomId = null;
+let roomToken = null;
+function storedToken(room){try{return sessionStorage.getItem("chess2-seat-"+room)||null}catch{return null}}
+function rememberToken(room,token){try{if(token)sessionStorage.setItem("chess2-seat-"+room,token)}catch{}}
 let playerColor = null;
 let premove=null;
 let serverReady = false;
@@ -199,9 +204,9 @@ function setLanguage(lang){
   const en=lang==="en";
   document.querySelector(".sub").textContent=en?"9×9 Chess · Commander":"Шахматы 9×9 · Командир";
   document.querySelector(".room-label").textContent=en?"Online game":"Онлайн-игра";
-  createRoom.textContent=en?"Create room":"Создать комнату";joinRoom.textContent=en?"Join":"Подключиться";roomCode.placeholder=en?"Room code":"Код комнаты";
+  document.getElementById("createRoom").textContent=en?"Create room":"Создать комнату";document.getElementById("joinRoom").textContent=en?"Join":"Подключиться";document.getElementById("leaveRoom").textContent=en?"Leave":"Выйти";roomCode.placeholder=en?"Room code":"Код комнаты";
   flip.textContent=en?"Flip board":"Повернуть доску";white.textContent=en?"Play White":"Играть белыми";black.textContent=en?"Play Black":"Играть чёрными";
-  variant.parentElement.firstChild.textContent=en?"Mode":"Режим";variant.options[0].textContent=en?"Nine":"Девятка";variant.options[1].textContent=en?"Classic chess":"Классические шахматы";
+  const variantSelect=document.getElementById("variant");variantSelect.parentElement.firstChild.textContent=en?"Mode":"Режим";variantSelect.options[0].textContent=en?"Nine":"Девятка";variantSelect.options[1].textContent=en?"Classic chess":"Классические шахматы";
   document.querySelector('label[for="chess960Number"]').textContent=en?"Chess960 position (0–959)":"Номер позиции Chess960 (0–959)";apply960.textContent=en?"Apply position":"Применить позицию";repeat960.textContent=en?"Repeat setup":"Повторить расстановку";
   document.querySelector(".clock-inputs label").childNodes[0].textContent=en?"Minutes per game":"Минут на партию";document.querySelectorAll(".clock-inputs label")[1].childNodes[0].textContent=en?"Seconds added per move":"Добавление секунд на ход";
   document.querySelector('[data-clock="0,0"]').textContent=en?"No clock":"Без часов";document.querySelector('label[for="volume"]').childNodes[0].textContent=(en?"Sound volume":"Громкость звука")+" ";
@@ -210,11 +215,60 @@ function setLanguage(lang){
   document.querySelector(".rules summary").textContent=en?"Rules":"Правила игры";rulesText.innerHTML=rulesCopy[lang];
 }
 let clockInitial=600,clockIncrement=0,clockW=600000,clockB=600000,clockTick=null,lastClockAt=0,clockFirstMoves={w:false,b:false},clockRunning=false;
+let clockFlagged=null,lastClockSync=0;
 function clockText(ms){const sec=Math.ceil(Math.max(0,ms)/1000);return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`}
-function clockPaint(){const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;w.textContent=clockText(clockW);b.textContent=clockText(clockB);const done=status().over;w.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="w"&&clockInitial>0&&!done);b.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="b"&&clockInitial>0&&!done)}
-function clockStart(){clearInterval(clockTick);lastClockAt=Date.now();clockTick=setInterval(()=>{if(!G||!clockInitial||!clockRunning||status().over)return;const now=Date.now(),elapsed=now-lastClockAt;lastClockAt=now;if(G.turn==="w")clockW=Math.max(0,clockW-elapsed);else clockB=Math.max(0,clockB-elapsed);if(clockW===0||clockB===0){clearInterval(clockTick);document.getElementById("status").textContent=clockW===0?"Время белых истекло — победа чёрных":"Время чёрных истекло — победа белых"}clockPaint()},200)}
-function resetClocks(){clockW=clockB=clockInitial*1000;clockFirstMoves={w:false,b:false};clockRunning=false;clockStart();clockPaint()}
-function setClockControl(minutes,increment){clockInitial=Math.max(0,Math.min(180,Number(minutes)||0))*60;clockIncrement=Math.max(0,Math.min(60,Number(increment)||0));document.getElementById("clockMinutes").value=clockInitial/60;document.getElementById("clockIncrement").value=clockIncrement;document.querySelectorAll("[data-clock]").forEach(b=>b.classList.toggle("active",b.dataset.clock===`${clockInitial/60},${clockIncrement}`));resetClocks()}
+function flagText(color){return uiLanguage==="en"?(color==="w"?"White ran out of time — Black wins":"Black ran out of time — White wins"):(color==="w"?"Время белых истекло — победа чёрных":"Время чёрных истекло — победа белых")}
+function clockPaint(){
+  const w=document.getElementById("clockW"),b=document.getElementById("clockB");if(!w||!b)return;
+  w.textContent=clockInitial?clockText(clockW):"—";b.textContent=clockInitial?clockText(clockB):"—";
+  w.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="w"&&!clockFlagged);
+  b.parentElement.classList.toggle("active-clock",clockRunning&&G?.turn==="b"&&!clockFlagged);
+}
+function clockStep(now=performance.now()){
+  const elapsed=Math.max(0,now-lastClockAt);lastClockAt=now;
+  if(!G||!clockInitial||!clockRunning||clockFlagged)return;
+  if(G.turn==="w")clockW=Math.max(0,clockW-elapsed);else clockB=Math.max(0,clockB-elapsed);
+  if(!multiplayer&&(clockW===0||clockB===0)){
+    clockFlagged=clockW===0?"w":"b";clockRunning=false;render();return;
+  }
+  clockPaint();
+}
+function clockStart(){
+  clearInterval(clockTick);lastClockAt=performance.now();
+  clockTick=setInterval(()=>{
+    clockStep();
+    // Periodic snapshots correct network latency and background-tab drift.
+    if(multiplayer&&playerColor&&clockRunning&&socket?.readyState===WebSocket.OPEN&&performance.now()-lastClockSync>=5000){
+      lastClockSync=performance.now();socket.send(JSON.stringify({type:"clock"}));
+    }
+  },200);
+}
+function resetClocks(){clockW=clockB=clockInitial*1000;clockFirstMoves={w:false,b:false};clockRunning=false;clockFlagged=null;clockStart();updateClockControls();clockPaint()}
+function paintClockControls(base=clockInitial,increment=clockIncrement){
+  document.getElementById("clockMinutes").value=base/60;document.getElementById("clockIncrement").value=increment;
+  document.querySelectorAll("[data-clock]").forEach(b=>b.classList.toggle("active",b.dataset.clock===`${base/60},${increment}`));
+}
+function lockClockControls(locked){document.querySelectorAll(".clock-settings input,.clock-settings button").forEach(e=>e.disabled=locked)}
+function clockControlsLocked(){
+  return !!G?.history.length || (multiplayer&&(playerColor!=="w"||!serverReady||socket?.readyState!==WebSocket.OPEN));
+}
+function updateClockControls(){lockClockControls(clockControlsLocked())}
+function setClockControl(minutes,increment){
+  if(clockControlsLocked()){paintClockControls();updateClockControls();return;}
+  const base=Math.max(0,Math.min(180,Number(minutes)||0))*60,inc=Math.max(0,Math.min(60,Number(increment)||0));
+  if(multiplayer){
+    // Keep typed values visible while the server acknowledges the selection.
+    paintClockControls(base,inc);socket.send(JSON.stringify({type:"clockControl",clock:{base,increment:inc}}));return;
+  }
+  clockInitial=base;clockIncrement=inc;paintClockControls();resetClocks();
+}
+function applyServerClock(msg){
+  if(!msg.clock)return;
+  const c=msg.clock;
+  clockInitial=c.base;clockIncrement=c.increment;clockW=c.w;clockB=c.b;clockFlagged=c.flagged||null;
+  clockRunning=!!c.running&&!msg.gameOver&&!clockFlagged;lastClockAt=performance.now();lastClockSync=lastClockAt;
+  paintClockControls();updateClockControls();clockPaint();
+}
 
 function getAudioContext(){
   if(!audioCtx){
@@ -277,372 +331,22 @@ let chess960Index=518;
 const boardSize=()=>VARIANTS[variant].size;
 const lastRank=()=>boardSize()-1;
 
-function chess960Back(index=chess960Index){
-  let n=Math.max(0,Math.min(959,Math.trunc(Number(index)||0))),a=Array(8).fill(null);
-  a[(n%4)*2+1]="b";n=Math.floor(n/4);
-  a[(n%4)*2]="b";n=Math.floor(n/4);
-  let slots=a.map((v,i)=>v?null:i).filter(v=>v!==null);a[slots[n%6]]="q";n=Math.floor(n/6);
-  const pairs=[[0,1],[0,2],[0,3],[0,4],[1,2],[1,3],[1,4],[2,3],[2,4],[3,4]],pair=pairs[n%10];
-  slots=a.map((v,i)=>v?null:i).filter(v=>v!==null);a[slots[pair[0]]]='n';a[slots[pair[1]]]='n';
-  slots=a.map((v,i)=>v?null:i).filter(v=>v!==null);a[slots[0]]="r";a[slots[1]]="k";a[slots[2]]="r";
-  return a;
-}
-
-function board0(){
-  const n=boardSize(), b=Array.from({length:n},()=>Array(n).fill(null));
-  const back=VARIANTS[variant].back||chess960Back();
-  for(let c=0;c<n;c++){
-    b[0][c]={color:"b",type:back[c]};
-    b[1][c]={color:"b",type:"p"};
-    b[n-2][c]={color:"w",type:"p"};
-    b[n-1][c]={color:"w",type:back[c]};
-  }
-  return b;
-}
-
-function clone(s=G){
-  return {
-    board:s.board.map(r=>r.map(p=>p?{...p}:null)),
-    turn:s.turn,
-    castling:{...s.castling},
-    enPassant:s.enPassant?{...s.enPassant}:null,
-    halfmove:s.halfmove,
-    fullmove:s.fullmove
-  };
-}
-
-function inside(r,c){const n=boardSize();return r>=0&&r<n&&c>=0&&c<n}
-function opp(c){return c==="w"?"b":"w"}
-function name(r,c){return F[c]+(boardSize()-r)}
-
-function king(s,col){
-  for(let r=0;r<boardSize();r++)for(let c=0;c<boardSize();c++)
-    if(s.board[r][c]?.color===col&&s.board[r][c]?.type==="k")return{r,c};
-  return null;
-}
-
-function attacked(s,r,c,by){
-  const b=s.board;
-
-  // Pawns
-  const pr=by==="w"?r+1:r-1;
-  for(const dc of[-1,1])
-    if(inside(pr,c+dc)&&b[pr][c+dc]?.color===by&&b[pr][c+dc]?.type==="p")return true;
-
-  // Knights
-  for(const[dr,dc]of[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]){
-    const R=r+dr,C=c+dc;
-    if(inside(R,C)&&b[R][C]?.color===by&&b[R][C]?.type==="n")return true;
-  }
-
-  // King
-  for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
-    if((dr||dc)&&inside(r+dr,c+dc)&&b[r+dr][c+dc]?.color===by&&b[r+dr][c+dc]?.type==="k")return true;
-  }
-
-  // Commander attacks exactly 2 squares in any direction, jumping over the middle.
-  for(let dr=-2;dr<=2;dr++)for(let dc=-2;dc<=2;dc++){
-    if(Math.max(Math.abs(dr),Math.abs(dc))!==2)continue;
-    const R=r+dr,C=c+dc;
-    if(inside(R,C)&&b[R][C]?.color===by&&b[R][C]?.type==="c")return true;
-  }
-
-  // Sliding pieces
-  for(const[dirs,types]of[
-    [[[-1,0],[1,0],[0,-1],[0,1]],["r","q"]],
-    [[[-1,-1],[-1,1],[1,-1],[1,1]],["b","q"]]
-  ]){
-    for(const[dr,dc]of dirs){
-      let R=r+dr,C=c+dc;
-      while(inside(R,C)){
-        const p=b[R][C];
-        if(p){
-          if(p.color===by&&types.includes(p.type))return true;
-          break;
-        }
-        R+=dr;C+=dc;
-      }
-    }
-  }
-  return false;
-}
-
-function check(s,col){
-  const k=king(s,col);
-  return !k||attacked(s,k.r,k.c,opp(col));
-}
-
-function pseudo(s,r,c,attackOnly=false){
-  const p=s.board[r][c],m=[];
-  if(!p)return m;
-
-  const add=(R,C,e={})=>{
-    if(!inside(R,C))return;
-    const t=s.board[R][C];
-    if(!t)m.push({r:R,c:C,...e});
-    else if(t.color!==p.color&&t.type!=="k")m.push({r:R,c:C,...e,capture:true});
-  };
-
-  if(p.type==="p"){
-    const d=p.color==="w"?-1:1,start=p.color==="w"?7:1;
-
-    if(attackOnly){
-      for(const dc of[-1,1])
-        if(inside(r+d,c+dc))m.push({r:r+d,c:c+dc,attack:true});
-      return m;
-    }
-
-    if(inside(r+d,c)&&!s.board[r+d][c]){
-      m.push({r:r+d,c});
-      if(r===start&&!s.board[r+2*d][c])m.push({r:r+2*d,c,doublePawn:true});
-    }
-
-    for(const dc of[-1,1]){
-      const R=r+d,C=c+dc;
-      if(!inside(R,C))continue;
-      const t=s.board[R][C];
-      if(t&&t.color!==p.color&&t.type!=="k")m.push({r:R,c:C,capture:true});
-      if(s.enPassant?.r===R&&s.enPassant?.c===C)
-        m.push({r:R,c:C,capture:true,enPassant:true});
-    }
-  }
-  else if(p.type==="n"){
-    for(const[dr,dc]of[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]])
-      add(r+dr,c+dc);
-  }
-  else if(["b","r","q"].includes(p.type)){
-    const d=[];
-    if(["b","q"].includes(p.type))d.push([-1,-1],[-1,1],[1,-1],[1,1]);
-    if(["r","q"].includes(p.type))d.push([-1,0],[1,0],[0,-1],[0,1]);
-
-    for(const[dr,dc]of d){
-      let R=r+dr,C=c+dc;
-      while(inside(R,C)){
-        const t=s.board[R][C];
-        if(!t)m.push({r:R,c:C});
-        else{
-          if(t.color!==p.color&&t.type!=="k")m.push({r:R,c:C,capture:true});
-          break;
-        }
-        R+=dr;C+=dc;
-      }
-    }
-  }
-  else if(p.type==="c"){
-    if(!attackOnly){
-      // Exactly two squares in any direction. The middle square is ignored.
-      for(let dr=-2;dr<=2;dr++)for(let dc=-2;dc<=2;dc++){
-        if(Math.max(Math.abs(dr),Math.abs(dc))!==2)continue;
-        add(r+dr,c+dc,{commanderJump:true});
-      }
-
-      // Swap with one adjacent occupied piece.
-      // The adjacent piece may be friendly or enemy, but a king may not be swapped.
-      for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
-        if(!dr&&!dc)continue;
-        const R=r+dr,C=c+dc;
-        if(!inside(R,C))continue;
-        const t=s.board[R][C];
-        if(t&&t.type!=="k")m.push({r:R,c:C,commanderSwap:true,capture:t.color!==p.color});
-      }
-    }
-  }
-  else if(p.type==="k"){
-    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)
-      if(dr||dc)add(r+dr,c+dc);
-
-    if(!attackOnly){
-      const row=p.color==="w"?lastRank():0;
-      const e=opp(p.color);
-      const castleRook=variant==="custom"?"c":"r";
-
-      if(r===row&&c===4&&!check(s,p.color)){
-        const ks=p.color==="w"?s.castling.wK:s.castling.bK;
-        if(ks&&!s.board[row][5]&&!s.board[row][6]&&s.board[row][7]?.type===castleRook&&s.board[row][7]?.color===p.color
-          &&!attacked(s,row,5,e)&&!attacked(s,row,6,e))
-          m.push({r:row,c:6,castle:"K"});
-
-        const qs=p.color==="w"?s.castling.wQ:s.castling.bQ;
-        if(qs&&!s.board[row][1]&&!s.board[row][2]&&!s.board[row][3]&&s.board[row][0]?.type==="r"&&s.board[row][0]?.color===p.color
-          &&!attacked(s,row,3,e)&&!attacked(s,row,2,e))
-          m.push({r:row,c:2,castle:"Q"});
-      }
-    }
-  }
-  return m;
-}
-
-function apply(s,from,m,promo=null){
-  const n=clone(s);
-  const p=n.board[from.r][from.c];
-  const target=n.board[m.r][m.c];
-
-  n.board[from.r][from.c]=null;
-  n.enPassant=null;
-
-  if(m.enPassant)n.board[from.r][m.c]=null;
-
-  // Commander swap: exchange Commander and adjacent piece.
-  if(m.commanderSwap){
-    n.board[m.r][m.c]={...p};
-    n.board[from.r][from.c]={...target};
-  }else{
-    n.board[m.r][m.c]={...p};
-    if(promo)n.board[m.r][m.c].type=promo;
-  }
-
-  if(m.doublePawn)n.enPassant={r:(from.r+m.r)/2,c:from.c};
-
-  if(m.castle){
-    const row=from.r;
-    if(m.castle==="K"){
-      // Commander occupies the h-file in the initial setup.
-      n.board[row][5]=n.board[row][7];
-      n.board[row][7]=null;
-    }else{
-      n.board[row][3]=n.board[row][0];
-      n.board[row][0]=null;
-    }
-  }
-
-  // Castling rights. Commander on h-file acts as the castling partner.
-  if(p.type==="k"){
-    if(p.color==="w"){n.castling.wK=false;n.castling.wQ=false}
-    else{n.castling.bK=false;n.castling.bQ=false}
-  }
-  if(p.type==="r"){
-    if(from.r===lastRank()&&from.c===0)n.castling.wQ=false;
-    if(from.r===lastRank()&&from.c===lastRank())n.castling.wK=false;
-    if(from.r===0&&from.c===0)n.castling.bQ=false;
-    if(from.r===0&&from.c===lastRank())n.castling.bK=false;
-  }
-  if(p.type==="c"){
-    if(from.r===lastRank()&&from.c===lastRank())n.castling.wK=false;
-    if(from.r===0&&from.c===lastRank())n.castling.bK=false;
-  }
-  if(target?.type==="r"){
-    if(m.r===lastRank()&&m.c===0)n.castling.wQ=false;
-    if(m.r===lastRank()&&m.c===lastRank())n.castling.wK=false;
-    if(m.r===0&&m.c===0)n.castling.bQ=false;
-    if(m.r===0&&m.c===lastRank())n.castling.bK=false;
-  }
-  if(target?.type==="c"){
-    if(m.r===lastRank()&&m.c===lastRank())n.castling.wK=false;
-    if(m.r===0&&m.c===lastRank())n.castling.bK=false;
-  }
-
-  n.turn=opp(s.turn);
-  if(s.turn==="b")n.fullmove++;
-  n.halfmove=(p.type==="p"||target||m.enPassant)?0:s.halfmove+1;
-  return n;
-}
-
-function legal(s,r,c){
-  const p=s.board[r][c];
-  if(!p||p.color!==s.turn)return[];
-
-  return pseudo(s,r,c).filter(m=>{
-    const n=apply(s,{r,c},m);
-    return !check(n,p.color);
-  });
-}
-
-function all(s,col=s.turn){
-  const old=s.turn;
-  s.turn=col;
-  const a=[];
-  for(let r=0;r<boardSize();r++)for(let c=0;c<boardSize();c++)
-    if(s.board[r][c]?.color===col)
-      for(const m of legal(s,r,c))a.push({from:{r,c},to:m});
-  s.turn=old;
-  return a;
-}
-
-function materialDraw(s){
-  const x=[];
-  for(let r=0;r<boardSize();r++)for(let c=0;c<boardSize();c++){
-    const p=s.board[r][c];
-    if(p&&p.type!=="k")x.push({p,r,c});
-  }
-
-  if(!x.length)return true;
-  if(x.some(z=>["p","q","r","c"].includes(z.p.type)))return false;
-  if(x.length===1)return true;
-
-  if(x.every(z=>z.p.type==="b")){
-    const v=x.map(z=>(z.r+z.c)%2);
-    return v.every(q=>q===v[0]);
-  }
-  return false;
-}
-
-function key(s){
-  let b="";
-  for(let r=0;r<boardSize();r++)for(let c=0;c<boardSize();c++){
-    const p=s.board[r][c];
-    b+=p?p.color+p.type:"--";
-  }
-  return b+"|"+s.turn+"|"+
-    Object.entries(s.castling).filter(x=>x[1]).map(x=>x[0]).join(",")+"|"+
-    (s.enPassant?name(s.enPassant.r,s.enPassant.c):"-");
-}
-
-function status(){
-  const a=all(G),ch=check(G,G.turn);
-
-  if(!a.length)
-    return{over:true,text:ch?`Мат — ${G.turn==="w"?"чёрные":"белые"} победили`:"Пат — ничья"};
-
-  if(materialDraw(G))return{over:true,text:"Ничья — недостаточно материала"};
-  if(G.positions.filter(k=>k===key(G)).length>=3)
-    return{over:true,text:"Ничья — троекратное повторение позиции"};
-  if(G.halfmove>=100)return{over:true,text:"Ничья — правило 50 ходов"};
-
-  return{
-    over:false,
-    text:ch?`Шах — ход ${G.turn==="w"?"белых":"чёрных"}`:`Ход ${G.turn==="w"?"белых":"чёрных"}`
-  };
-}
-
-function san(before,from,m,promo,next){
-  const p=before.board[from.r][from.c];
-  const target=before.board[m.r][m.c];
-  let s="";
-
-  if(m.castle)s=m.castle==="K"?"O-O":"O-O-O";
-  else if(m.commanderSwap){
-    s="C↔"+name(m.r,m.c);
-  }else if(p.type==="c"){
-    s="C"+name(m.r,m.c);
-  }else{
-    const cap=!!target||m.enPassant;
-    s+=p.type==="p"?(cap?F[from.c]:""):(p.type==="n"?"N":p.type.toUpperCase());
-    if(cap)s+="x";
-    s+=name(m.r,m.c);
-    if(promo)s+="="+promo.toUpperCase();
-  }
-
-  if(check(next,next.turn))s+=all(next,next.turn).length?"+":"#";
-  return s;
-}
+const {legal,king,check,key}=ChessEngine;
+function name(r,c){return ChessEngine.name(G,r,c)}
+function status(){return clockFlagged?{over:true,text:flagText(clockFlagged)}:ChessEngine.status(G)}
 
 function commitLocalMove(from,m,promo=null){
-  if(clockInitial){const mover=G.turn;clockFirstMoves[mover]=true;if(clockFirstMoves.w&&clockFirstMoves.b)clockRunning=true;if(clockRunning){if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000}lastClockAt=Date.now()}
-  const before=clone(G);
-  const next=apply(G,from,m,promo);
-  const notation=san(before,from,m,promo,next);
-
-  playMoveSound(!!before.board[m.r][m.c]||!!m.enPassant,
-    !!m.castle||!!m.commanderSwap||!!m.commanderJump);
-
-  G.board=next.board;G.turn=next.turn;G.castling=next.castling;
-  G.enPassant=next.enPassant;G.halfmove=next.halfmove;G.fullmove=next.fullmove;
-  G.history.push({san:notation,from:name(from.r,from.c),to:name(m.r,m.c)});
-  G.positions.push(key(G));
+  clockStep();
+  if(status().over)return;
+  const result=ChessEngine.makeMove(G,from,m,promo);
+  if(!result)return;
+  if(clockInitial){const mover=G.turn;clockFirstMoves[mover]=true;if(clockFirstMoves.w&&clockFirstMoves.b)clockRunning=true;if(clockRunning){if(mover==="w")clockW+=clockIncrement*1000;else clockB+=clockIncrement*1000}lastClockAt=performance.now()}
+  playMoveSound(result.capture,result.special);
+  G=result.state;updateClockControls();
   selected=null;targets=[];pending=null;
   document.getElementById("promo").classList.remove("open");
-  render();
-  clockPaint();
+  if(status().over)clockRunning=false;
+  render();clockPaint();
 }
 
 const aiValues={p:100,n:320,b:330,r:500,q:900,k:20000,c:650};
@@ -663,8 +367,9 @@ function aiChoose(s){
 function scheduleAI(){clearTimeout(aiTimer);if(!aiEnabled||multiplayer||!G||G.turn!==aiColor||status().over)return;aiTimer=setTimeout(()=>{if(!aiEnabled||multiplayer||G.turn!==aiColor||status().over)return;const m=aiChoose(G);if(m)commitLocalMove(m.from,m.to,m.promotion)},250)}
 
 function move(from,m,promo=null){
-  if(multiplayer && serverReady && !suppressNetworkMove){
-    if(!socket || socket.readyState!==WebSocket.OPEN)return;
+  if(status().over)return;
+  if(multiplayer && !suppressNetworkMove){
+    if(!serverReady || !playerColor || !socket || socket.readyState!==WebSocket.OPEN)return;
     socket.send(JSON.stringify({
       type:"move",
       from:{r:from.r,c:from.c},
@@ -683,7 +388,7 @@ function clickSquare(r,c){
   if(multiplayer && playerColor!==G.turn){
     if(!premove){
       const p=G.board[r][c];
-      if(p?.color===playerColor){
+      if(p?.color===playerColor&&!(variant==="960"&&selected&&G.board[selected.r]?.[selected.c]?.type==="k"&&p.type==="r"&&selected.r===r)){
         if(selected?.r===r&&selected?.c===c)selected=null;
         else selected={r,c};
         targets=[];render();
@@ -737,7 +442,7 @@ function renderDragHints(){
   e.querySelectorAll(".sq").forEach((q,i)=>{
     q.classList.remove("selected");
     q.querySelectorAll(".drag-hint").forEach(x=>x.remove());
-    const r=rs[Math.floor(i/9)], c=cs[i%9];
+    const r=rs[Math.floor(i/boardSize())], c=cs[i%boardSize()];
     if(selected?.r===r&&selected?.c===c)q.classList.add("selected");
     const m=targets.find(x=>x.r===r&&x.c===c);
     if(m){
@@ -868,8 +573,7 @@ function render(){
       }
 
       z.addEventListener("dragstart",ev=>{
-        if(aiEnabled&&!multiplayer&&G.turn===aiColor)return ev.preventDefault();
-        if(piece.color!==G.turn || (multiplayer && playerColor!==G.turn))return ev.preventDefault();
+        if(status().over || (aiEnabled&&!multiplayer&&G.turn===aiColor) || piece.color!==G.turn || (multiplayer && playerColor!==G.turn))return ev.preventDefault();
         selected={r,c};
         targets=legal(G,r,c);
         ev.dataTransfer.setData("text/plain",JSON.stringify({r,c}));
@@ -987,19 +691,18 @@ function roomMessage(text){
 
 function applyServerState(msg){
   const s=msg.state;
-  G.board=s.board;
-  G.turn=s.turn;
-  G.castling=s.castling;
-  G.enPassant=s.enPassant;
-  G.halfmove=s.halfmove;
-  G.fullmove=s.fullmove;
-  G.history=s.history||[];
-  G.positions=s.positions||[key(G)];
+  variant=ChessEngine.mode(s);chess960Index=s.chess960Index??518;
+  document.getElementById("variant").value=variant;
+  document.getElementById("chess960Number").value=chess960Index;
+  document.getElementById("chess960Tools").hidden=variant!=="960";
+  G={...s,variant,chess960Index:variant==="960"?chess960Index:null,history:s.history||[],positions:s.positions||[key(s)]};
+  applyServerClock(msg);
+  if(msg.gameOver||status().over){premove=null;document.getElementById("promo").classList.remove("open")}
   if(premove&&G.turn===playerColor){
     const queued=premove;premove=null;
     const p=G.board[queued.from.r]?.[queued.from.c];
     const m=p?.color===playerColor?legal(G,queued.from.r,queued.from.c).find(x=>x.r===queued.to.r&&x.c===queued.to.c):null;
-    if(m){render();move(queued.from,m);return}
+    if(m){render();if(p.type==="p"&&(m.r===0||m.r===lastRank())){pending={from:queued.from,m};showPromo(p.color)}else move(queued.from,m);return}
   }
   selected=null;targets=[];pending=null;
   render();
@@ -1013,31 +716,44 @@ function connectSocket(room){
   const proto=location.protocol==="https:"?"wss":"ws";
   const url=`${proto}://${location.host}/ws`;
   socket=new WebSocket(url);
+  const currentSocket=socket;
+  serverReady=false;
 
   socket.onopen=()=>{
+    if(socket!==currentSocket)return;
     serverReady=true;
-    socket.send(JSON.stringify(room ? {type:"join",room} : {type:"create",clock:{base:clockInitial,increment:clockIncrement}}));
+    socket.send(JSON.stringify(room ? {type:"join",room,token:storedToken(room)||(roomId===room?roomToken:null)} : {type:"create",variant,chess960Index:variant==="960"?chess960Index:null,clock:{base:clockInitial,increment:clockIncrement}}));
     setConnectionStatus("Подключение...");
   };
 
   socket.onmessage=(ev)=>{
+    if(socket!==currentSocket)return;
     let msg;
     try{msg=JSON.parse(ev.data)}catch{return}
 
     if(msg.type==="room"){
       multiplayer=true;
       roomId=msg.room;
-      playerColor=msg.color;
+      playerColor=msg.color;roomToken=msg.token||null;rememberToken(roomId,roomToken);
       document.getElementById("roomCode").value=roomId;
+      document.getElementById("leaveRoom").disabled=false;
+      const roomUrl=new URL(location.href);roomUrl.searchParams.set("room",roomId);history.replaceState(null,"",roomUrl);
       roomMessage(`Комната ${roomId} · вы играете ${playerColor==="w"?"белыми":"чёрными"}`);
       setConnectionStatus(msg.opponentConnected?"Соперник подключён":"Ожидание соперника");
       if(msg.state)applyServerState(msg);
+      if(msg.gameOver)setConnectionStatus("Партия завершена");
       return;
     }
 
     if(msg.type==="opponent"){
       setConnectionStatus(msg.connected?"Соперник подключён":"Соперник отключился");
-      roomMessage(msg.connected?`Комната ${roomId} · игра продолжается`:`Комната ${roomId} · ожидаем переподключение`);
+      roomMessage(`Комната ${roomId} · вы играете ${playerColor==="w"?"белыми":"чёрными"}`);
+      return;
+    }
+
+    if(msg.type==="clock"){
+      const previousFlag=clockFlagged;applyServerClock(msg);
+      if(clockFlagged&&!previousFlag){premove=null;selected=null;targets=[];pending=null;document.getElementById("promo").classList.remove("open");render();}
       return;
     }
 
@@ -1054,12 +770,15 @@ function connectSocket(room){
     }
 
     if(msg.type==="error"){
+      if(!playerColor){multiplayer=false;updateClockControls();document.getElementById("leaveRoom").disabled=true;}
+      if(msg.clock)applyServerClock(msg);
       roomMessage(msg.message||"Ошибка");
       setConnectionStatus("Ошибка");
       return;
     }
 
     if(msg.type==="reset"){
+      premove=null;document.getElementById("promo").classList.remove("open");
       applyServerState(msg);
       setConnectionStatus(msg.opponentConnected?"Соперник подключён":"Ожидание соперника");
       return;
@@ -1067,19 +786,25 @@ function connectSocket(room){
   };
 
   socket.onclose=()=>{
+    if(socket!==currentSocket)return;
     serverReady=false;
     if(multiplayer)setConnectionStatus("Соединение закрыто");
+    if(!playerColor){multiplayer=false;document.getElementById("leaveRoom").disabled=true;}
+    updateClockControls();
   };
 
   socket.onerror=()=>{
-    serverReady=false;
+    if(socket!==currentSocket)return;
+    serverReady=false;updateClockControls();
     setConnectionStatus("Ошибка соединения");
   };
 }
 
 function createRoom(){
+  premove=null;selected=null;targets=[];pending=null;
   multiplayer=true;
-  playerColor=null;
+  clockRunning=false;clockFlagged=null;lockClockControls(true);
+  playerColor=null;roomToken=null;
   connectSocket(null);
 }
 
@@ -1089,14 +814,24 @@ function joinRoom(){
     roomMessage("Введите код комнаты (4–8 символов).");
     return;
   }
+  premove=null;selected=null;targets=[];pending=null;
   multiplayer=true;
+  clockRunning=false;clockFlagged=null;lockClockControls(true);
   playerColor=null;
   connectSocket(code);
 }
 
+function leaveRoom(){
+  const previous=socket;socket=null;serverReady=false;multiplayer=false;roomId=null;roomToken=null;playerColor=null;premove=null;pending=null;
+  if(previous)previous.close();
+  lockClockControls(false);document.getElementById("leaveRoom").disabled=true;
+  document.getElementById("roomCode").value="";
+  const url=new URL(location.href);url.searchParams.delete("room");history.replaceState(null,"",url);
+  setConnectionStatus("Локальная игра");roomMessage("");reset();
+}
 function networkNewGame(){
-  if(multiplayer && socket?.readyState===WebSocket.OPEN){
-    socket.send(JSON.stringify({type:"reset"}));
+  if(multiplayer){
+    if(playerColor&&socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"reset"}));
   }else{
     reset();
   }
@@ -1104,17 +839,7 @@ function networkNewGame(){
 
 function reset(){
   clearTimeout(aiTimer);
-  G={
-    board:board0(),
-    turn:"w",
-    castling:{wK:true,wQ:true,bK:true,bQ:true},
-    enPassant:null,
-    halfmove:0,
-    fullmove:1,
-    history:[],
-    positions:[]
-  };
-  G.positions.push(key(G));
+  G=ChessEngine.makeState(variant,variant==="960"?chess960Index:null);
   resetClocks();
   selected=null;
   targets=[];
@@ -1142,7 +867,7 @@ document.getElementById("variant").onchange=ev=>{
   document.getElementById("chess960Tools").hidden=variant!=="960";
   reset();
 };
-document.getElementById("apply960").onclick=()=>{const v=Number(document.getElementById("chess960Number").value);if(!Number.isInteger(v)||v<0||v>959)return;chess960Index=v;variant="960";document.getElementById("variant").value="960";document.getElementById("chess960Tools").hidden=false;reset()};
+document.getElementById("apply960").onclick=()=>{if(multiplayer)return;const v=Number(document.getElementById("chess960Number").value);if(!Number.isInteger(v)||v<0||v>959)return;chess960Index=v;variant="960";document.getElementById("variant").value="960";document.getElementById("chess960Tools").hidden=false;reset()};
 document.getElementById("repeat960").onclick=()=>{if(multiplayer)return;variant="960";document.getElementById("variant").value="960";document.getElementById("chess960Tools").hidden=false;reset()};
 document.getElementById("flip").onclick=()=>{
   orientation=orientation==="w"?"b":"w";
@@ -1163,6 +888,7 @@ document.getElementById("black").onclick=()=>{
 
 document.getElementById("createRoom").onclick=createRoom;
 document.getElementById("joinRoom").onclick=joinRoom;
+document.getElementById("leaveRoom").onclick=leaveRoom;
 const initialRoom=new URLSearchParams(location.search).get("room");
 setLanguage(uiLanguage);
 if(initialRoom){
